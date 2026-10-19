@@ -80,3 +80,84 @@ const PERMISSION_CATALOG = [
     moduleKey: 'notifications',
     actions: [
       { key: 'notifications:view', legacyKey: 'gate_pass_read', label: 'View Notifications', description: 'Receive and inspect system alert notifications' }
+    ]
+  },
+  {
+    module: 'Audit Logs',
+    moduleKey: 'audit',
+    actions: [
+      { key: 'audit:view', legacyKey: 'admin_access', label: 'View Enterprise Audit Logs', description: 'Inspect immutable system security and activity logs' }
+    ]
+  }
+];
+
+// Flat list of all valid canonical permission keys
+const ALL_CANONICAL_PERMISSIONS = PERMISSION_CATALOG.flatMap(m => m.actions.map(a => a.key));
+
+// Map legacy permissions to canonical permissions
+const LEGACY_TO_CANONICAL = {
+  admin_access: ['dashboard:view', 'audit:view'],
+  user_management: ['user_management:view', 'user_management:create', 'user_management:edit', 'user_management:approve', 'user_management:deactivate'],
+  rbac_management: ['rbac:view', 'rbac:create', 'rbac:edit', 'rbac:delete', 'rbac:assign', 'user_management:assign_role'],
+  gate_pass_read: ['gatepass:view', 'notifications:view'],
+  gate_pass_create: ['gatepass:create'],
+  gate_pass_update: ['gatepass:edit'],
+  gate_pass_delete: ['gatepass:delete'],
+  gate_pass_approve: ['gatepass:approve'],
+  gate_pass_close: ['gatepass:close'],
+  material_inward_read: ['inward:view'],
+  material_inward_create: ['inward:create', 'inward:edit'],
+  material_inward_delete: ['inward:delete'],
+  master_data_read: ['masterdata:view'],
+  master_data_manage: ['masterdata:create', 'masterdata:edit', 'masterdata:delete'],
+  reports_view: ['reports:view'],
+  reports_export: ['reports:export', 'gatepass:export']
+};
+
+/**
+ * Normalizes a list of permissions (handling both canonical module:action and legacy strings)
+ */
+function normalizePermissions(permList = []) {
+  if (!Array.isArray(permList)) return [];
+  if (permList.includes('*') || permList.includes('admin_access')) {
+    return Array.from(new Set([...ALL_CANONICAL_PERMISSIONS, '*']));
+  }
+  const result = new Set();
+  for (const p of permList) {
+    if (ALL_CANONICAL_PERMISSIONS.includes(p)) {
+      result.add(p);
+    } else if (LEGACY_TO_CANONICAL[p]) {
+      LEGACY_TO_CANONICAL[p].forEach(c => result.add(c));
+    }
+  }
+  return Array.from(result);
+}
+
+/**
+ * Checks if user's granted permissions satisfy required permission key
+ */
+function hasPermissionCheck(userPermissions = [], requiredPerm) {
+  if (!requiredPerm) return true;
+  if (!Array.isArray(userPermissions)) return false;
+  if (userPermissions.includes('*') || userPermissions.includes('admin_access')) return true;
+
+  const normalizedUserPerms = normalizePermissions(userPermissions);
+  if (normalizedUserPerms.includes(requiredPerm)) return true;
+
+  // Check alias / legacy equivalence
+  for (const [legacyKey, canonicalKeys] of Object.entries(LEGACY_TO_CANONICAL)) {
+    if (userPermissions.includes(legacyKey) && canonicalKeys.includes(requiredPerm)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+module.exports = {
+  PERMISSION_CATALOG,
+  ALL_CANONICAL_PERMISSIONS,
+  LEGACY_TO_CANONICAL,
+  normalizePermissions,
+  hasPermissionCheck
+};
