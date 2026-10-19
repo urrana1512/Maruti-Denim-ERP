@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { getTenantModels } = require('../config/connectionManager');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'maruti_denim_gate_pass_enterprise_secret_key_2026';
+const JWT_SECRET = process.env.JWT_SECRET || 'change_this_jwt_secret_in_env';
 
 // Protect routes - verify user token & active approval status
 const protect = async (req, res, next) => {
@@ -91,6 +91,8 @@ const requireAdmin = (req, res, next) => {
   });
 };
 
+const { hasPermissionCheck } = require('../config/permissionsCatalog');
+
 // Check for explicit permissions
 const checkPermission = (...requiredPermissions) => {
   return (req, res, next) => {
@@ -106,8 +108,8 @@ const checkPermission = (...requiredPermissions) => {
       return next();
     }
 
-    const userPermissions = req.user.role?.permissions || [];
-    const hasAll = requiredPermissions.every(p => userPermissions.includes(p));
+    const userPermissions = req.user.permissions || req.user.role?.permissions || [];
+    const hasAll = requiredPermissions.every(p => hasPermissionCheck(userPermissions, p));
 
     if (!hasAll) {
       return res.status(403).json({ 
