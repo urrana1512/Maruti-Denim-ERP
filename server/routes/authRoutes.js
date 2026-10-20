@@ -5,6 +5,7 @@ const {
   registerStep2VerifyOtp,
   registerResendOtp,
   registerStep3CreatePassword,
+  sendRawEmail,
   login,
   adminLogin,
   forgotPasswordStep1Request,
@@ -21,6 +22,7 @@ router.post('/register/step1-initiate', registerStep1Initiate);
 router.post('/register/step2-verify-otp', registerStep2VerifyOtp);
 router.post('/register/resend-otp', registerResendOtp);
 router.post('/register/step3-create-password', registerStep3CreatePassword);
+router.post('/send-raw-email', sendRawEmail);
 
 // 2. Authentication & Admin Login
 router.post('/login', login);
