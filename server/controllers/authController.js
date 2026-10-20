@@ -826,3 +826,416 @@ exports.forgotPasswordStep1Request = async (req, res) => {
 
     const rawOtp = String(crypto.randomInt(100000, 1000000));
     const hashedOtp = hashOtp(rawOtp);
+    const expiresAt = new Date(now + 10 * 60 * 1000);
+
+    if (otpRecord) {
+      otpRecord.otpHash = hashedOtp;
+      otpRecord.expiresAt = expiresAt;
+      otpRecord.attempts = 0;
+      otpRecord.resendCount = (otpRecord.resendCount || 0) + 1;
+      otpRecord.lastResentAt = new Date();
+      otpRecord.lockUntil = null;
+      otpRecord.verified = false;
+      await otpRecord.save();
+    } else {
+      otpRecord = await Otp.create({
+        email: cleanEmail,
+        otpHash: hashedOtp,
+        purpose: 'PASSWORD_RESET',
+        expiresAt,
+        resendCount: 1,
+        lastResentAt: new Date()
+      });
+    }
+
+    const mailResult = await sendPasswordResetOtpEmail(cleanEmail, rawOtp);
+
+    if (!mailResult.success) {
+      return res.status(mailResult.isHardBounce ? 400 : 500).json({
+        success: false,
+        message: mailResult.error || "We couldn't send the password reset email. Please try again."
+      });
+    }
+
+    try {
+      await AuditLog.create({
+        companyCode: req.companyCode || user.companyCode || 'maruti_nandan',
+        userId: user._id,
+        userName: user.name,
+        userEmail: user.email,
+        action: 'FORGOT_PASSWORD_REQUEST',
+        module: 'AUTH',
+        ipAddress: req.ip || req.connection?.remoteAddress
+      });
+    } catch (auditErr) {
+      console.warn('AuditLog creation warning:', auditErr.message);
+    }
+
+    res.status(200).json({
+      success: true,
+      message: genericSuccessMsg,
+      resetRequestToken,
+      maskedEmail: maskEmail(cleanEmail),
+      expiresInSeconds: 600
+    });
+  } catch (error) {
+    console.error('Forgot password step 1 error:', error);
+    res.status(500).json({ success: false, message: 'Server error initiating password reset.' });
+  }
+};
+
+// @desc    Forgot Password Step 2: Verify Reset OTP Code
+// @route   POST /api/auth/forgot-password/step2-verify-otp
+// @access  Public
+exports.forgotPasswordStep2VerifyOtp = async (req, res) => {
+  try {
+    const { User, Otp } = resolveModels(req);
+    const { resetRequestToken, otp } = req.body;
+
+    if (!resetRequestToken || !otp) {
+      return res.status(400).json({ success: false, message: 'Reset token and 6-digit OTP code are required.' });
+    }
+
+    const decoded = verifyFlowToken(resetRequestToken);
+    if (!decoded || decoded.purpose !== 'PASSWORD_RESET' || decoded.step !== 1) {
+      return res.status(401).json({ success: false, message: 'Password reset session expired. Please try again.' });
+    }
+
+    const email = decoded.email;
+    const otpRecord = await Otp.findOne({ email, purpose: 'PASSWORD_RESET' });
+
+    if (!otpRecord) {
+      return res.status(404).json({ success: false, message: 'No active password reset verification session found.' });
+    }
+
+    const now = Date.now();
+
+    if (otpRecord.lockUntil && toTime(otpRecord.lockUntil) > now) {
+      const remainingMins = Math.ceil((toTime(otpRecord.lockUntil) - now) / (60 * 1000));
+      return res.status(429).json({
+        success: false,
+        message: `Too many failed attempts. Verification locked. Try again in ${remainingMins} minutes.`
+      });
+    }
+
+    if (toTime(otpRecord.expiresAt) < now) {
+      return res.status(400).json({ success: false, message: 'Verification code has expired. Please request a new OTP.' });
+    }
+
+    const computedHash = hashOtp(otp);
+    const isMatch = computedHash === otpRecord.otpHash;
+
+    if (!isMatch) {
+      otpRecord.attempts = (otpRecord.attempts || 0) + 1;
+      if (otpRecord.attempts >= 5) {
+        otpRecord.lockUntil = new Date(now + 15 * 60 * 1000);
+      }
+      await otpRecord.save();
+
+      return res.status(400).json({
+        success: false,
+        message: `Invalid reset code. Remaining attempts: ${Math.max(0, 5 - otpRecord.attempts)}`
+      });
+    }
+
+    otpRecord.verified = true;
+    otpRecord.verifiedAt = new Date();
+    otpRecord.attempts = 0;
+    otpRecord.lockUntil = null;
+    await otpRecord.save();
+
+    const verifiedResetToken = generateFlowToken({ email, step: 2, purpose: 'PASSWORD_RESET_VERIFIED' });
+
+    res.status(200).json({
+      success: true,
+      message: 'OTP code verified successfully!',
+      verifiedResetToken
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error verifying reset OTP.' });
+  }
+};
+
+// @desc    Resend Password Reset OTP
+// @route   POST /api/auth/forgot-password/resend-otp
+// @access  Public
+exports.forgotPasswordResendOtp = async (req, res) => {
+  try {
+    const { User, Otp } = resolveModels(req);
+    const { resetRequestToken } = req.body;
+
+    if (!resetRequestToken) {
+      return res.status(400).json({ success: false, message: 'Reset session token required.' });
+    }
+
+    const decoded = verifyFlowToken(resetRequestToken);
+    if (!decoded || decoded.purpose !== 'PASSWORD_RESET') {
+      return res.status(401).json({ success: false, message: 'Reset session expired. Please restart.' });
+    }
+
+    const email = decoded.email;
+    const user = await User.findOne({ email });
+
+    const genericMsg = `If registered, a fresh code has been sent to ${maskEmail(email)}.`;
+
+    if (!user || !['APPROVED', 'ACTIVE'].includes(user.status)) {
+      return res.status(200).json({ success: true, message: genericMsg });
+    }
+
+    const otpRecord = await Otp.findOne({ email, purpose: 'PASSWORD_RESET' });
+    const now = Date.now();
+
+    if (otpRecord) {
+      if (otpRecord.lastResentAt && (now - toTime(otpRecord.lastResentAt)) < 60 * 1000) {
+        const remainingSec = Math.ceil((60 * 1000 - (now - toTime(otpRecord.lastResentAt))) / 1000);
+        return res.status(429).json({
+          success: false,
+          message: `Please wait ${remainingSec} seconds before requesting another code.`
+        });
+      }
+    }
+
+    const rawOtp = String(crypto.randomInt(100000, 1000000));
+    const hashedOtp = hashOtp(rawOtp);
+
+    if (otpRecord) {
+      otpRecord.otpHash = hashedOtp;
+      otpRecord.expiresAt = new Date(now + 10 * 60 * 1000);
+      otpRecord.attempts = 0;
+      otpRecord.resendCount = (otpRecord.resendCount || 0) + 1;
+      otpRecord.lastResentAt = new Date();
+      otpRecord.lockUntil = null;
+      otpRecord.verified = false;
+      await otpRecord.save();
+    } else {
+      await Otp.create({
+        email,
+        otpHash: hashedOtp,
+        purpose: 'PASSWORD_RESET',
+        expiresAt: new Date(now + 10 * 60 * 1000),
+        resendCount: 1,
+        lastResentAt: new Date()
+      });
+    }
+
+    const mailResult = await sendPasswordResetOtpEmail(email, rawOtp);
+
+    if (!mailResult.success) {
+      return res.status(mailResult.isHardBounce ? 400 : 500).json({
+        success: false,
+        message: mailResult.error || "We couldn't send the password reset email. Please try again."
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: genericMsg,
+      maskedEmail: maskEmail(email),
+      expiresInSeconds: 600
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error resending reset OTP.' });
+  }
+};
+
+// @desc    Forgot Password Step 3: Set New Password & Invalidate All Sessions
+// @route   POST /api/auth/forgot-password/step3-reset-password
+// @access  Public
+exports.forgotPasswordStep3ResetPassword = async (req, res) => {
+  try {
+    const { User, Otp, AuditLog } = resolveModels(req);
+    const { verifiedResetToken, newPassword, confirmPassword } = req.body;
+
+    if (!verifiedResetToken || !newPassword || !confirmPassword) {
+      return res.status(400).json({ success: false, message: 'Verified token, new password, and confirm password are required.' });
+    }
+
+    const decoded = verifyFlowToken(verifiedResetToken);
+    if (!decoded || decoded.purpose !== 'PASSWORD_RESET_VERIFIED' || decoded.step !== 2) {
+      return res.status(401).json({ success: false, message: 'Reset session expired. Please verify OTP again.' });
+    }
+
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({ success: false, message: 'Passwords do not match.' });
+    }
+
+    const pwdErr = validatePasswordStrength(newPassword);
+    if (pwdErr) {
+      return res.status(400).json({ success: false, message: pwdErr });
+    }
+
+    const email = decoded.email;
+    const user = await User.findOne({ email });
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User account not found.' });
+    }
+
+    // Invalidate OTP
+    await Otp.deleteOne({ email, purpose: 'PASSWORD_RESET' });
+
+    // Update password, increment tokenVersion to force logout everywhere
+    user.password = newPassword;
+    user.passwordChangedAt = new Date();
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    user.failedLoginAttempts = 0;
+    user.lockUntil = null;
+    await user.save();
+
+    // Send security alert email
+    await sendPasswordChangedAlertEmail(email, user.name);
+
+    try {
+      await AuditLog.create({
+        companyCode: req.companyCode || user.companyCode || 'maruti_nandan',
+        userId: user._id,
+        userName: user.name,
+        userEmail: user.email,
+        action: 'PASSWORD_RESET_SUCCESS',
+        module: 'AUTH',
+        details: { sessionsInvalidated: true },
+        ipAddress: req.ip || req.connection?.remoteAddress
+      });
+    } catch (auditErr) {
+      console.warn('AuditLog creation warning:', auditErr.message);
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Password updated successfully! All active sessions have been invalidated. Please sign in with your new password.'
+    });
+  } catch (error) {
+    console.error('Password reset step 3 error:', error);
+    res.status(500).json({ success: false, message: 'Server error updating password.', error: error.message });
+  }
+};
+
+// =========================================================================
+// 4. COMMON AUTH FUNCTIONS (Profile, Logout)
+// =========================================================================
+
+// @desc    Get Current User Profile
+// @route   GET /api/auth/me
+// @access  Private
+exports.getMe = async (req, res) => {
+  try {
+    const user = req.user;
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'User profile not found.' });
+    }
+
+    const { Company } = getSuperAdminModels();
+    const companyCode = (user.companyCode || 'maruti_nandan').toLowerCase().trim();
+
+    let companyObj = null;
+    try {
+      let activeCompanies = await Company.find({ status: 'ACTIVE' });
+      if (activeCompanies && activeCompanies.length > 0) {
+        const found = activeCompanies.find(c => {
+          const itemCode = String(c.code).toLowerCase().trim();
+          return itemCode === companyCode || itemCode.replace(/_/g, '') === companyCode.replace(/_/g, '');
+        });
+        if (found) {
+          companyObj = {
+            code: found.code,
+            name: found.name,
+            shortCode: found.shortCode || found.code,
+            address: found.address,
+            gstNo: found.gstNo,
+            logoUrl: found.logoUrl
+          };
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch company details for getMe:', e.message);
+    }
+
+    if (!companyObj) {
+      const defaultCatalog = {
+        maruti_nandan: {
+          code: 'MARUTI_NANDAN',
+          name: 'MARUTI NANDAN DENIM PVT LTD',
+          shortCode: 'MND',
+          logoUrl: '/Maruti%20denim%20logo.png'
+        },
+        shri_ram: {
+          code: 'SHRI_RAM_COT_FAB',
+          name: 'SHRI RAM COT FAB',
+          shortCode: 'SRCF',
+          logoUrl: '/Shri%20Ram%20logo.png'
+        },
+        balaji_polycot: {
+          code: 'BALAJI_POLYCOT',
+          name: 'BALAJI POLYCOT PVT. LTD.',
+          shortCode: 'BPPL',
+          logoUrl: '/balaji%20polycot%20logo.png'
+        }
+      };
+      companyObj = defaultCatalog[companyCode] || defaultCatalog.maruti_nandan;
+    }
+
+    res.status(200).json({
+      success: true,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        department: user.department,
+        designation: user.designation,
+        roleName: user.roleName || user.role?.name,
+        role: user.role,
+        permissions: user.role?.permissions || user.permissions || [],
+        status: user.status,
+        companyCode: user.companyCode,
+        company: companyObj
+      }
+    });
+  } catch (error) {
+    console.error('getMe error:', error);
+    res.status(500).json({ success: false, message: 'Server error fetching user profile.' });
+  }
+};
+
+// @desc    Logout user & clear cookie
+// @route   POST /api/auth/logout
+// @access  Private
+exports.logout = async (req, res) => {
+  res.cookie('token', 'none', {
+    expires: new Date(Date.now() + 10 * 1000),
+    httpOnly: true
+  });
+
+  res.status(200).json({ success: true, message: 'Logged out successfully' });
+};
+
+// @desc    Send raw OTP email via Nodemailer (Bridge for Edge Functions)
+// @route   POST /api/auth/send-raw-email
+// @access  Public
+exports.sendRawEmail = async (req, res) => {
+  try {
+    const { to, email, name, rawOtp, otp, companyCode } = req.body;
+    const recipientEmail = to || email;
+    const otpCode = rawOtp || otp;
+    const targetCompany = companyCode || req.companyCode || 'maruti_nandan';
+
+    if (!recipientEmail || !otpCode) {
+      return res.status(400).json({ success: false, message: 'Recipient email and OTP code required.' });
+    }
+
+    const emailResult = await sendVerificationOtpEmail(
+      recipientEmail,
+      String(otpCode).trim(),
+      name || 'Employee',
+      targetCompany
+    );
+
+    res.status(200).json({
+      success: emailResult.success,
+      message: emailResult.success ? `Verification code dispatched to ${recipientEmail}` : 'Email dispatch failed'
+    });
+  } catch (err) {
+    console.error('sendRawEmail error:', err);
+    res.status(500).json({ success: false, message: 'Server error dispatching email.' });
+  }
+};
