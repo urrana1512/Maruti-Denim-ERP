@@ -157,3 +157,162 @@ exports.createRole = async (req, res) => {
     // Super Admin Guard
     if (code.includes('super_admin') || cleanName.toLowerCase().includes('super admin')) {
       return res.status(403).json({ success: false, message: 'Super Admin role is a platform-level account and cannot be created here.' });
+    }
+
+    // Permission catalog key validation
+    const keyValidation = validatePermissionKeys(permissions);
+    if (!keyValidation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid permission keys provided: ${keyValidation.invalidKeys.join(', ')}`
+      });
+    }
+
+    // Privilege escalation check
+    const callerRoleCode = req.user?.role?.code || req.user?.roleCode;
+    const callerRoleName = req.user?.roleName || req.user?.role?.name;
+    const isCallerAdmin = callerRoleCode === 'admin' || callerRoleName === 'Admin';
+
+    if (!isCallerAdmin) {
+      const callerPerms = req.user?.permissions || req.user?.role?.permissions || [];
+      const isEscalating = permissions.some(p => !hasPermissionCheck(callerPerms, p));
+
+      if (isEscalating) {
+        try {
+          await AuditLog.create({
+            companyCode: req.companyCode || req.user?.companyCode || 'maruti_nandan',
+            userId: req.user._id,
+            userName: req.user.name,
+            userEmail: req.user.email,
+            userRole: req.user.roleName,
+            action: 'PRIVILEGE_ESCALATION_BLOCKED',
+            module: 'RBAC',
+            targetId: 'SECURITY_ALERT',
+            details: { attemptedRoleName: cleanName, attemptedPermissions: permissions }
+          });
+        } catch (e) {}
+
+        return res.status(403).json({
+          success: false,
+          message: 'Privilege escalation guard: You cannot grant permissions exceeding your own access level.'
+        });
+      }
+    }
+
+    const existingRole = await Role.findOne({ $or: [{ name: cleanName }, { code }] });
+    if (existingRole) {
+      return res.status(400).json({ success: false, message: 'A role with this name already exists.' });
+    }
+
+    const role = await Role.create({
+      name: cleanName,
+      code,
+      description: description || '',
+      permissions,
+      isSystemRole: false,
+      status: 'ACTIVE'
+    });
+
+    try {
+      await AuditLog.create({
+        companyCode: req.companyCode || req.user?.companyCode || 'maruti_nandan',
+        userId: req.user._id,
+        userName: req.user.name,
+        userEmail: req.user.email,
+        userRole: req.user.roleName,
+        action: 'ROLE_CREATED',
+        module: 'RBAC',
+        targetId: role._id.toString(),
+        details: { roleName: role.name, permissionsCount: permissions.length, permissions }
+      });
+    } catch (auditErr) {}
+
+    res.status(201).json({ success: true, message: `Role '${role.name}' created successfully.`, role });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error creating role.', error: error.message });
+  }
+};
+
+// @desc    Update role permissions
+// @route   PUT /api/roles/:id
+// @access  Private (Admin / RBAC Write)
+exports.updateRole = async (req, res) => {
+  try {
+    const { Role, AuditLog } = resolveModels(req);
+    const { id } = req.params;
+    const { name, description, permissions } = req.body;
+
+    const role = await Role.findById(id);
+    if (!role) {
+      return res.status(404).json({ success: false, message: 'Role not found.' });
+    }
+
+    if (permissions && (!Array.isArray(permissions) || permissions.length === 0)) {
+      return res.status(400).json({ success: false, message: 'An active role must have at least one permission selected.' });
+    }
+
+    // Permission catalog key validation
+    if (permissions) {
+      const keyValidation = validatePermissionKeys(permissions);
+      if (!keyValidation.valid) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid permission keys provided: ${keyValidation.invalidKeys.join(', ')}`
+        });
+      }
+    }
+
+    const callerRoleCode = req.user?.role?.code || req.user?.roleCode;
+    const callerRoleName = req.user?.roleName || req.user?.role?.name;
+    const isCallerAdmin = callerRoleCode === 'admin' || callerRoleName === 'Admin';
+
+    // Self-escalation check: user editing their own role
+    const callerRoleId = req.user?.role?._id?.toString() || req.user?.role?.toString();
+    if (callerRoleId === id && !isCallerAdmin) {
+      return res.status(403).json({
+        success: false,
+        message: 'Self-escalation guard: You cannot modify your own currently active role.'
+      });
+    }
+
+    // Privilege escalation check
+    if (!isCallerAdmin && permissions) {
+      const callerPerms = req.user?.permissions || req.user?.role?.permissions || [];
+      const isEscalating = permissions.some(p => !hasPermissionCheck(callerPerms, p));
+
+      if (isEscalating) {
+        try {
+          await AuditLog.create({
+            companyCode: req.companyCode || req.user?.companyCode || 'maruti_nandan',
+            userId: req.user._id,
+            userName: req.user.name,
+            userEmail: req.user.email,
+            userRole: req.user.roleName,
+            action: 'PRIVILEGE_ESCALATION_BLOCKED',
+            module: 'RBAC',
+            targetId: role._id.toString(),
+            details: { roleName: role.name, attemptedPermissions: permissions }
+          });
+        } catch (e) {}
+
+        return res.status(403).json({
+          success: false,
+          message: 'Privilege escalation guard: You cannot grant permissions exceeding your own access level.'
+        });
+      }
+    }
+
+    // System role protection
+    if (role.isSystemRole && role.code === 'admin' && permissions) {
+      if (!permissions.includes('admin_access') && !permissions.includes('*')) {
+        permissions.push('admin_access');
+      }
+    }
+
+    if (name && !role.isSystemRole) role.name = String(name).trim();
+    if (description !== undefined) role.description = String(description).trim();
+    if (permissions) role.permissions = permissions;
+
+    await role.save();
+
+    try {
