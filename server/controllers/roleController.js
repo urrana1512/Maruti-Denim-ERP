@@ -316,3 +316,162 @@ exports.updateRole = async (req, res) => {
     await role.save();
 
     try {
+      await AuditLog.create({
+        companyCode: req.companyCode || req.user?.companyCode || 'maruti_nandan',
+        userId: req.user._id,
+        userName: req.user.name,
+        userEmail: req.user.email,
+        userRole: req.user.roleName,
+        action: 'ROLE_UPDATED',
+        module: 'RBAC',
+        targetId: role._id.toString(),
+        details: { roleName: role.name, permissionsCount: role.permissions.length, permissions: role.permissions }
+      });
+    } catch (auditErr) {}
+
+    res.status(200).json({ success: true, message: `Role '${role.name}' updated successfully.`, role });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error updating role.', error: error.message });
+  }
+};
+
+// @desc    Delete custom role (with assignee check & guided reassignment)
+// @route   DELETE /api/roles/:id
+// @access  Private (Admin / RBAC Write)
+exports.deleteRole = async (req, res) => {
+  try {
+    const { Role, User, AuditLog } = resolveModels(req);
+    const { id } = req.params;
+    const { reassignToRoleId } = req.body || req.query || {};
+
+    const role = await Role.findById(id);
+    if (!role) {
+      return res.status(404).json({ success: false, message: 'Role not found.' });
+    }
+
+    if (role.isSystemRole) {
+      return res.status(400).json({ success: false, message: 'System roles are protected and cannot be deleted.' });
+    }
+
+    // Check for users assigned to this role
+    const assignedUsers = await User.find({
+      $or: [
+        { role: id },
+        { roleName: role.name }
+      ]
+    }).select('name email department designation');
+
+    if (assignedUsers.length > 0 && !reassignToRoleId) {
+      return res.status(400).json({
+        success: false,
+        requiresReassignment: true,
+        userCount: assignedUsers.length,
+        assignedUsers: assignedUsers.map(u => ({ id: u._id, name: u.name, email: u.email })),
+        message: `Role '${role.name}' is currently assigned to ${assignedUsers.length} employee(s). Please reassign them before deleting.`
+      });
+    }
+
+    // Perform guided reassignment if target role supplied
+    if (assignedUsers.length > 0 && reassignToRoleId) {
+      const targetRole = await Role.findById(reassignToRoleId);
+      if (!targetRole) {
+        return res.status(400).json({ success: false, message: 'Reassignment target role not found.' });
+      }
+
+      await User.updateMany(
+        { $or: [{ role: id }, { roleName: role.name }] },
+        { role: targetRole._id, roleName: targetRole.name }
+      );
+    }
+
+    await Role.findByIdAndDelete(id);
+
+    try {
+      await AuditLog.create({
+        companyCode: req.companyCode || req.user?.companyCode || 'maruti_nandan',
+        userId: req.user._id,
+        userName: req.user.name,
+        userEmail: req.user.email,
+        userRole: req.user.roleName,
+        action: 'ROLE_DELETED',
+        module: 'RBAC',
+        targetId: id,
+        details: { roleName: role.name, reassignedUserCount: assignedUsers.length, targetRoleId: reassignToRoleId }
+      });
+    } catch (auditErr) {}
+
+    res.status(200).json({
+      success: true,
+      message: `Role '${role.name}' deleted successfully${assignedUsers.length > 0 ? ` (${assignedUsers.length} users reassigned)` : ''}.`
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error deleting role.', error: error.message });
+  }
+};
+
+// @desc    Bulk assign role to employees
+// @route   POST /api/roles/:id/assign
+// @access  Private (Admin / RBAC Write)
+exports.assignRole = async (req, res) => {
+  try {
+    const { Role, User, AuditLog } = resolveModels(req);
+    const { id } = req.params;
+    const { userIds } = req.body;
+
+    if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'Please select at least one employee to assign.' });
+    }
+
+    const targetRole = await Role.findById(id);
+    if (!targetRole) {
+      return res.status(404).json({ success: false, message: 'Target role not found.' });
+    }
+
+    // Zero-Admin Protection check: ensure we don't demote the last Company Admin
+    const adminRole = await Role.findOne({ code: 'admin' });
+    const currentAdmins = await User.find({
+      status: 'APPROVED',
+      $or: [
+        { role: adminRole?._id },
+        { roleName: 'Admin' },
+        { roleName: 'Company Admin' }
+      ]
+    });
+
+    if (currentAdmins.length === 1 && targetRole.code !== 'admin') {
+      const lastAdminId = currentAdmins[0]._id.toString();
+      if (userIds.includes(lastAdminId)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Zero-Admin Guard: Cannot reassign the last remaining Company Admin account. Promote another Admin first.'
+        });
+      }
+    }
+
+    await User.updateMany(
+      { _id: { $in: userIds } },
+      { role: targetRole._id, roleName: targetRole.name }
+    );
+
+    try {
+      await AuditLog.create({
+        companyCode: req.companyCode || req.user?.companyCode || 'maruti_nandan',
+        userId: req.user._id,
+        userName: req.user.name,
+        userEmail: req.user.email,
+        userRole: req.user.roleName,
+        action: 'ROLE_ASSIGNED_BULK',
+        module: 'RBAC',
+        targetId: targetRole._id.toString(),
+        details: { roleName: targetRole.name, assignedUserCount: userIds.length, userIds }
+      });
+    } catch (auditErr) {}
+
+    res.status(200).json({
+      success: true,
+      message: `Role '${targetRole.name}' assigned to ${userIds.length} employee(s) successfully.`
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error assigning role.', error: error.message });
+  }
+};
