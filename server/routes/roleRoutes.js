@@ -4,15 +4,17 @@ const {
   getRoles,
   createRole,
   updateRole,
-  deleteRole
+  deleteRole,
+  assignRole
 } = require('../controllers/roleController');
-const { protect, requireAdmin } = require('../middleware/authMiddleware');
+const { protect, checkPermission } = require('../middleware/authMiddleware');
 
 router.use(protect);
 
 router.get('/', getRoles);
-router.post('/', requireAdmin, createRole);
-router.put('/:id', requireAdmin, updateRole);
-router.delete('/:id', requireAdmin, deleteRole);
+router.post('/', checkPermission('rbac:create', 'rbac_management'), createRole);
+router.put('/:id', checkPermission('rbac:edit', 'rbac_management'), updateRole);
+router.delete('/:id', checkPermission('rbac:delete', 'rbac_management'), deleteRole);
+router.post('/:id/assign', checkPermission('rbac:assign', 'rbac_management'), assignRole);
 
 module.exports = router;
