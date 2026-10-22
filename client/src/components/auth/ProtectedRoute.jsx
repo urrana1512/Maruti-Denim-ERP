@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ShieldAlert } from 'lucide-react';
 
 const ProtectedRoute = ({ children, requiredPermission }) => {
-  const { isAuthenticated, loading, hasPermission } = useAuth();
+  const { isAuthenticated, isAdmin, loading, hasPermission } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -20,6 +20,11 @@ const ProtectedRoute = ({ children, requiredPermission }) => {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  // Company Admins should ONLY see the Admin Panel, not the Employee Panel
+  if (isAdmin) {
+    return <Navigate to="/admin/dashboard" replace />;
   }
 
   if (requiredPermission && !hasPermission(requiredPermission)) {
