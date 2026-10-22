@@ -16,8 +16,16 @@ export const roleService = {
     return res.data;
   },
 
-  deleteRole: async (roleId) => {
-    const res = await api.delete(`/roles/${roleId}`);
+  deleteRole: async (roleId, reassignToRoleId = null) => {
+    const res = await api.delete(`/roles/${roleId}`, {
+      data: { reassignToRoleId },
+      params: { reassignToRoleId }
+    });
+    return res.data;
+  },
+
+  assignRoleToUsers: async (roleId, userIds = []) => {
+    const res = await api.post(`/roles/${roleId}/assign`, { userIds });
     return res.data;
   }
 };
