@@ -304,3 +304,309 @@ const RegisterPage = () => {
     if (isCooldownActive) return;
     setErrorMessage('');
     setLoading(true);
+    setOtpError(false);
+
+    try {
+      const res = await authService.registerResendOtp(registrationToken);
+      if (res.success) {
+        setOtpTimer(600);
+        setCooldownTimer(60);
+        setIsCooldownActive(true);
+        setOtpValue('');
+        toast.success(res.message || 'Fresh OTP sent to your email.');
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to resend OTP.';
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // STEP 4: Create Password & Finish Registration
+  const handleStep4CreatePassword = async (e) => {
+    e.preventDefault();
+    setErrorMessage('');
+
+    if (!formData.password || !formData.confirmPassword) {
+      toast.error('Please fill in both password fields.');
+      return;
+    }
+
+    if (formData.password !== formData.confirmPassword) {
+      setErrorMessage('Password and Confirm Password do not match.');
+      toast.error('Passwords do not match.');
+      return;
+    }
+
+    if (formData.password.length < 10) {
+      setErrorMessage('Password must be at least 10 characters long.');
+      toast.error('Password must be at least 10 characters.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await authService.registerStep3CreatePassword(
+        verifiedToken,
+        formData.password,
+        formData.confirmPassword
+      );
+
+      if (res.success) {
+        setStep(5);
+        toast.success('Account created! Awaiting Admin Approval.');
+      }
+    } catch (err) {
+      const msg = err.response?.data?.message || 'Failed to create password.';
+      setErrorMessage(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const stepsList = [
+    { num: 1, label: 'Company' },
+    { num: 2, label: 'Details' },
+    { num: 3, label: 'Verify' },
+    { num: 4, label: 'Password' }
+  ];
+
+  return (
+    <div className="min-h-screen bg-gradient-mesh flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden select-none">
+      {/* Decorative Floating Ambient Glowing Orbs */}
+      <div className="absolute top-10 left-10 w-72 h-72 rounded-full bg-blue-400/20 blur-3xl pointer-events-none animate-pulse-glow" />
+      <div className="absolute bottom-10 right-10 w-80 h-80 rounded-full bg-indigo-400/20 blur-3xl pointer-events-none animate-pulse-glow" />
+
+      {/* Single Centered 3D Card Container */}
+      <div className="w-full max-w-lg bg-white/95 backdrop-blur-xl rounded-3xl border border-white/40 shadow-3d overflow-hidden relative z-10 transition-all duration-300">
+        
+        {/* Card Header & Brand Branding */}
+        <div className="bg-slate-900 text-white p-6 text-center relative overflow-hidden">
+          <div className="absolute inset-0 bg-textile-pattern opacity-15 pointer-events-none" />
+          
+          <div className="relative z-10 flex justify-center mb-3">
+            <img
+              src={selectedCompany?.logoUrl || '/Maruti denim logo.png'}
+              alt={selectedCompany?.name || 'Company Logo'}
+              className="h-12 w-auto object-contain filter drop-shadow brightness-110"
+            />
+          </div>
+
+          <h1 className="relative z-10 text-xl font-black uppercase tracking-wider text-white">
+            Employee Registration
+          </h1>
+          <p className="relative z-10 text-xs text-blue-200 mt-0.5">
+            Maruti Denim Gate Pass Management System
+          </p>
+
+          {/* Active Company Badge Banner */}
+          {selectedCompany && (
+            <div className="relative z-10 mt-3 inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/10 backdrop-blur-md text-amber-300 text-xs font-semibold border border-white/15">
+              <Building2 size={13} className="shrink-0 text-amber-400" />
+              <span className="truncate max-w-[200px]">{selectedCompany.name}</span>
+              {step > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="text-white hover:underline text-[11px] font-normal cursor-pointer ml-1"
+                >
+                  (Change)
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 4-Step Connected Progress Line */}
+        {step <= 4 && (
+          <div className="bg-slate-100/80 px-6 py-3 border-b border-slate-200/80">
+            <div className="flex items-center justify-between relative max-w-xs mx-auto">
+              <div className="absolute top-1/2 left-0 right-0 -translate-y-1/2 h-0.5 bg-slate-300 z-0" />
+              <div
+                className="absolute top-1/2 left-0 -translate-y-1/2 h-0.5 bg-slate-900 z-0 transition-all duration-500 ease-out"
+                style={{ width: `${((step - 1) / 3) * 100}%` }}
+              />
+
+              {stepsList.map((s) => {
+                const isDone = step > s.num;
+                const isCurrent = step === s.num;
+                return (
+                  <div key={s.num} className="relative z-10 flex flex-col items-center">
+                    <div
+                      className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs transition-all duration-300 ${
+                        isDone
+                          ? 'bg-slate-900 text-white ring-2 ring-slate-900'
+                          : isCurrent
+                          ? 'bg-brand-denim text-white ring-4 ring-blue-100 shadow-md animate-pulse-glow'
+                          : 'bg-white text-slate-400 border-2 border-slate-300'
+                      }`}
+                    >
+                      {isDone ? <Check size={13} /> : s.num}
+                    </div>
+                    <span
+                      className={`text-[10px] font-semibold mt-1 ${
+                        isCurrent ? 'text-slate-900 font-bold' : isDone ? 'text-slate-700' : 'text-slate-400'
+                      }`}
+                    >
+                      {s.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Card Body Workspace */}
+        <div className="p-6 sm:p-8 space-y-5">
+          
+          {/* STEP 1: Select Operating Company */}
+          {step === 1 && (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Step 1: Select Operating Company
+                </span>
+                <span className="text-xs font-bold text-brand-denim bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-100">
+                  1 of 4
+                </span>
+              </div>
+
+              {loadingCompanies ? (
+                <div className="py-12 flex justify-center items-center">
+                  <div className="w-8 h-8 border-4 border-brand-denim border-t-transparent rounded-full animate-spin"></div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {companies.map((comp) => {
+                    const isSelected = Boolean(
+                      selectedCompany && (
+                        (selectedCompany.code && comp.code && selectedCompany.code.toLowerCase() === comp.code.toLowerCase()) ||
+                        (selectedCompany.name && comp.name && selectedCompany.name.toLowerCase() === comp.name.toLowerCase())
+                      )
+                    );
+                    return (
+                      <div
+                        key={comp.code || comp.name}
+                        onClick={() => handleSelectCompany(comp)}
+                        className={`relative p-3.5 rounded-2xl border-2 transition-all duration-200 cursor-pointer flex items-center justify-between shadow-3d-hover ${
+                          isSelected
+                            ? 'border-slate-900 bg-slate-900 text-white shadow-md'
+                            : 'border-slate-200 bg-white hover:border-slate-300 text-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
+                              isSelected ? 'bg-white/10 text-white' : 'bg-slate-100 text-brand-navy'
+                            }`}
+                          >
+                            {comp.shortCode || (comp.code ? comp.code.substring(0, 3).toUpperCase() : 'MND')}
+                          </div>
+                          <div>
+                            <h4 className="font-bold text-xs leading-snug">{comp.name}</h4>
+                            <p className={`text-[11px] ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
+                              Code: {comp.code}
+                            </p>
+                          </div>
+                        </div>
+
+                        {isSelected && (
+                          <div className="text-emerald-400 shrink-0">
+                            <CheckCircle2 size={18} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleProceedToDetails}
+                disabled={!selectedCompany}
+                className="w-full flex justify-center items-center py-3.5 px-4 rounded-2xl shadow-md text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer shadow-3d-hover"
+              >
+                Next: Enter Employee Details ({selectedCompany?.shortCode || 'Select'})
+                <ArrowRight size={16} className="ml-2" />
+              </button>
+            </div>
+          )}
+
+          {/* STEP 2: Personal Registration Details */}
+          {step === 2 && (
+            <form className="space-y-4" onSubmit={handleStep2Submit}>
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Step 2: Account Details
+                </span>
+                <span className="text-xs font-bold text-brand-denim bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-100">
+                  2 of 4
+                </span>
+              </div>
+
+              {errorMessage && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-medium text-rose-700">
+                  {errorMessage}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                  Full Name *
+                </label>
+                <div className="relative rounded-2xl shadow-sm">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <User size={18} />
+                  </div>
+                  <input
+                    type="text"
+                    name="name"
+                    required
+                    value={formData.name}
+                    onChange={handleChange}
+                    placeholder="e.g. Rajesh Sharma"
+                    className="block w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-2xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-brand-denim font-medium"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Gmail / Email *
+                  </label>
+                  <div className="relative rounded-2xl shadow-sm">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Mail size={18} />
+                    </div>
+                    <input
+                      type="email"
+                      name="email"
+                      required
+                      autoComplete="email"
+                      value={formData.email}
+                      onChange={handleChange}
+                      placeholder="rajesh@gmail.com"
+                      className="block w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-2xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-brand-denim font-medium"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Phone Number *
+                  </label>
+                  <div className="relative rounded-2xl shadow-sm">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Phone size={18} />
+                    </div>
+                    <input
+                      type="tel"
+                      name="phone"
+                      required
+                      value={formData.phone}
