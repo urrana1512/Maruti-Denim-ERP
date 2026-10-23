@@ -610,3 +610,309 @@ const RegisterPage = () => {
                       name="phone"
                       required
                       value={formData.phone}
+                      onChange={handleChange}
+                      placeholder="9876543210"
+                      className="block w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-2xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-brand-denim font-medium"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Department *
+                  </label>
+                  <div className="relative rounded-2xl shadow-sm">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Building2 size={18} />
+                    </div>
+                    <select
+                      name="department"
+                      value={formData.department}
+                      onChange={handleChange}
+                      className="block w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-2xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-brand-denim font-medium"
+                    >
+                      {DEPARTMENTS.map((dept) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                    Designation *
+                  </label>
+                  <div className="relative rounded-2xl shadow-sm">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Briefcase size={18} />
+                    </div>
+                    <input
+                      type="text"
+                      name="designation"
+                      required
+                      value={formData.designation}
+                      onChange={handleChange}
+                      placeholder="e.g. Purchase Officer"
+                      className="block w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-2xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-brand-denim font-medium"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                  Applying For System Role *
+                </label>
+                <div className="relative rounded-2xl shadow-sm">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <ShieldCheck size={18} />
+                  </div>
+                  <select
+                    name="appliedRole"
+                    value={formData.appliedRole}
+                    onChange={handleChange}
+                    className="block w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-2xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-brand-denim font-medium cursor-pointer"
+                  >
+                    {APPLICATION_ROLES.map((r) => (
+                      <option key={r.code} value={r.code}>
+                        {r.name} — ({r.description})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="w-1/3 py-3 px-3 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-all inline-flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowLeft size={14} className="mr-1" /> Back
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-2/3 flex justify-center items-center py-3.5 px-4 rounded-2xl shadow-md text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer shadow-3d-hover"
+                >
+                  {loading ? (
+                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  ) : (
+                    <>
+                      Verify Email OTP <ArrowRight size={16} className="ml-2" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* STEP 3: Email OTP Verification */}
+          {step === 3 && (
+            <form className="space-y-4 text-center" onSubmit={handleStep3VerifyOtp}>
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3 text-left">
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Step 3: Verification Code
+                </span>
+                <span className="text-xs font-bold text-brand-denim bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-100">
+                  3 of 4
+                </span>
+              </div>
+
+              <div className="flex justify-center my-1">
+                <div className="h-12 w-12 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-brand-denim shadow-sm">
+                  <ShieldCheck size={24} />
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 max-w-xs mx-auto">
+                We sent a 6-digit OTP code to <strong className="text-slate-900">{maskedEmail}</strong> for {selectedCompany?.name}.
+              </p>
+
+              {errorMessage && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-medium text-rose-700 text-left">
+                  {errorMessage}
+                </div>
+              )}
+
+              <OtpInput
+                value={otpValue}
+                onChange={setOtpValue}
+                disabled={loading}
+                isError={otpError}
+                isSuccess={otpSuccess}
+              />
+
+              <div className="flex items-center justify-between text-xs text-slate-500 px-2">
+                <span>Code expires in: <strong className="font-mono text-slate-800">{formatTime(otpTimer)}</strong></span>
+                <button
+                  type="button"
+                  onClick={handleResendOtp}
+                  disabled={isCooldownActive || loading}
+                  className="inline-flex items-center font-semibold text-brand-denim hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer"
+                >
+                  <RefreshCw size={12} className="mr-1" />
+                  {isCooldownActive ? `Resend OTP (${cooldownTimer}s)` : 'Resend OTP'}
+                </button>
+              </div>
+
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="w-1/3 py-3 px-3 border border-slate-300 rounded-2xl text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-all inline-flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowLeft size={14} className="mr-1" /> Edit Details
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={loading || otpValue.length < 6}
+                  className="w-2/3 py-3.5 px-4 bg-slate-900 text-white text-sm font-bold rounded-2xl shadow-md hover:bg-slate-800 disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer flex justify-center items-center shadow-3d-hover"
+                >
+                  {loading ? (
+                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  ) : (
+                    'Verify Code & Continue'
+                  )}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* STEP 4: Create Password */}
+          {step === 4 && (
+            <form className="space-y-4" onSubmit={handleStep4CreatePassword}>
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Step 4: Password Setup
+                </span>
+                <span className="text-xs font-bold text-brand-denim bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-100">
+                  4 of 4
+                </span>
+              </div>
+
+              {errorMessage && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-medium text-rose-700">
+                  {errorMessage}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                  Create Password *
+                </label>
+                <div className="relative rounded-2xl shadow-sm">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Lock size={18} />
+                  </div>
+                  <input
+                    type="password"
+                    name="password"
+                    required
+                    autoComplete="new-password"
+                    value={formData.password}
+                    onChange={handleChange}
+                    placeholder="Min 10 chars, uppercase, number, symbol"
+                    className="block w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-2xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-brand-denim font-medium"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                  Confirm Password *
+                </label>
+                <div className="relative rounded-2xl shadow-sm">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Lock size={18} />
+                  </div>
+                  <input
+                    type="password"
+                    name="confirmPassword"
+                    required
+                    autoComplete="new-password"
+                    value={formData.confirmPassword}
+                    onChange={handleChange}
+                    placeholder="Re-enter created password"
+                    className="block w-full pl-10 pr-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-2xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-brand-denim font-medium"
+                  />
+                </div>
+                {formData.confirmPassword && formData.password !== formData.confirmPassword && (
+                  <p className="text-[11px] text-rose-600 mt-1 font-medium">Passwords do not match</p>
+                )}
+                {formData.confirmPassword && formData.password === formData.confirmPassword && (
+                  <p className="text-[11px] text-emerald-600 mt-1 font-medium flex items-center gap-1">
+                    <Check size={12} /> Passwords match
+                  </p>
+                )}
+              </div>
+
+              <PasswordStrengthMeter password={formData.password} />
+
+              <div className="pt-2">
+                <button
+                  type="submit"
+                  disabled={loading || formData.password !== formData.confirmPassword}
+                  className="w-full flex justify-center items-center py-3.5 px-4 rounded-2xl shadow-md text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer shadow-3d-hover"
+                >
+                  {loading ? (
+                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  ) : (
+                    'Complete Registration & Submit'
+                  )}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* STEP 5: Success Screen */}
+          {step === 5 && (
+            <div className="text-center py-4 space-y-4">
+              <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
+                <CheckCircle2 size={36} />
+              </div>
+              <h3 className="text-xl font-bold text-slate-900">Registration Submitted!</h3>
+              <p className="text-xs sm:text-sm text-slate-600">
+                Your employee account under <strong className="text-slate-900">{selectedCompany?.name}</strong> is now <strong className="text-amber-700 font-bold">Pending Admin Approval</strong>.
+              </p>
+
+              <div className="p-4 bg-amber-50/80 rounded-2xl border border-amber-200 text-left text-xs text-amber-900 space-y-1.5 shadow-sm">
+                <p className="font-bold text-amber-950">Next Steps:</p>
+                <p>• Company Administrators have been notified of your registration request.</p>
+                <p>• Once approved, your account will be activated and an email notification sent.</p>
+              </div>
+
+              <Link
+                to="/login"
+                className="inline-flex items-center justify-center w-full py-3.5 px-4 bg-slate-900 text-white font-bold rounded-2xl shadow-md hover:bg-slate-800 transition-all text-sm mt-4 shadow-3d-hover"
+              >
+                Proceed to Sign In
+              </Link>
+            </div>
+          )}
+
+          <div className="pt-4 border-t border-slate-200 text-center">
+            <p className="text-xs text-slate-600">
+              Already have an account?{' '}
+              <Link to="/login" className="font-bold text-brand-denim hover:underline">
+                Sign In
+              </Link>
+            </p>
+          </div>
+        </div>
+
+        {/* Card Footer Copyright */}
+        <div className="bg-slate-50 p-3 text-center text-[11px] text-slate-400 border-t border-slate-100">
+          © {new Date().getFullYear()} Maruti Denim Group. All rights reserved.
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default RegisterPage;
