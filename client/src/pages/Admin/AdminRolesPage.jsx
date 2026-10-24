@@ -656,3 +656,332 @@ const AdminRolesPage = () => {
                               </span>
                             ) : (
                               <span className="text-slate-300 font-mono text-sm">–</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </React.Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* -------------------------------------------------------------------------- */}
+      {/* 1. CREATE / EDIT ROLE MODAL WITH PERMISSION MATRIX */}
+      {/* -------------------------------------------------------------------------- */}
+      {modalRole && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-4xl w-full p-6 sm:p-8 shadow-2xl space-y-6 max-h-[92vh] overflow-y-auto my-auto border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="text-brand-navy" size={24} />
+                <h3 className="text-lg sm:text-xl font-bold text-brand-navy">
+                  {modalRole._id ? `Edit Role: ${modalRole.name}` : 'Create Custom Enterprise Role'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setModalRole(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveRole} className="space-y-6">
+              {/* Role Info Inputs */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Role Name *</label>
+                  <input
+                    type="text"
+                    required
+                    disabled={modalRole.isSystemRole && modalRole.code === 'admin'}
+                    value={roleName}
+                    onChange={(e) => setRoleName(e.target.value)}
+                    placeholder="e.g. Senior Store Auditor"
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-navy disabled:bg-slate-100 font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Description</label>
+                  <input
+                    type="text"
+                    value={roleDesc}
+                    onChange={(e) => setRoleDesc(e.target.value)}
+                    placeholder="e.g. Full audit access to inward receipts and gate passes"
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-navy font-medium"
+                  />
+                </div>
+              </div>
+
+              {/* Live Plain Language Summary Box */}
+              <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-4 flex items-start gap-3 text-xs sm:text-sm text-brand-navy">
+                <Sparkles size={18} className="text-brand-navy shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold uppercase tracking-wider text-[11px] text-brand-navy mb-0.5">
+                    Live Role Capability Preview
+                  </div>
+                  <div className="font-medium text-slate-700">{livePreviewSummary}</div>
+                </div>
+              </div>
+
+              {/* Permission Matrix */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <label className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                    <span>Permission Matrix</span>
+                    <span className="bg-brand-navy text-white text-[11px] px-2 py-0.5 rounded-full font-bold">
+                      {selectedPerms.length} Selected
+                    </span>
+                  </label>
+                </div>
+
+                <div className="space-y-4">
+                  {PERMISSION_CATALOG.map((mod) => {
+                    const isCollapsed = collapsedModules[mod.moduleKey];
+                    const modKeys = mod.actions.map((a) => a.key);
+                    const selectedInModCount = mod.actions.filter((a) => selectedPerms.includes(a.key)).length;
+                    const isAllSelected = selectedInModCount === mod.actions.length;
+
+                    return (
+                      <div key={mod.moduleKey} className="bg-slate-50/80 rounded-xl border border-slate-200 overflow-hidden">
+                        {/* Module Row Header */}
+                        <div className="bg-slate-100/90 px-4 py-3 flex items-center justify-between border-b border-slate-200">
+                          <button
+                            type="button"
+                            onClick={() => toggleModuleCollapse(mod.moduleKey)}
+                            className="flex items-center gap-2 font-bold text-brand-navy text-xs sm:text-sm hover:text-slate-800 cursor-pointer"
+                          >
+                            {isCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+                            <span>{mod.module}</span>
+                            <span className="text-xs font-semibold text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">
+                              {selectedInModCount} / {mod.actions.length}
+                            </span>
+                          </button>
+
+                          <div className="flex items-center gap-2 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => (isAllSelected ? clearModule(mod.moduleKey) : selectAllInModule(mod.moduleKey))}
+                              className="font-bold text-brand-navy hover:underline cursor-pointer"
+                            >
+                              {isAllSelected ? 'Clear Module' : 'Select All'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Module Actions Grid */}
+                        {!isCollapsed && (
+                          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {mod.actions.map((act) => {
+                              const isChecked = selectedPerms.includes(act.key);
+                              return (
+                                <label
+                                  key={act.key}
+                                  className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-all ${
+                                    isChecked
+                                      ? 'bg-white border-brand-navy text-brand-navy shadow-sm ring-1 ring-brand-navy/20 font-semibold'
+                                      : 'bg-white/60 border-slate-200 text-slate-600 hover:border-slate-300'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => togglePermission(act.key)}
+                                    className="mt-0.5 rounded text-brand-navy focus:ring-brand-navy"
+                                  />
+                                  <div>
+                                    <div className="text-xs font-bold leading-snug">{act.label}</div>
+                                    <div className="text-[11px] text-slate-500 leading-normal mt-0.5">{act.description}</div>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setModalRole(null)}
+                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-brand-navy text-white text-xs sm:text-sm font-bold rounded-lg hover:bg-slate-800 shadow-sm cursor-pointer"
+                >
+                  Save Role & Permissions Matrix
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* -------------------------------------------------------------------------- */}
+      {/* 2. ASSIGN ROLE TO EMPLOYEES MODAL */}
+      {/* -------------------------------------------------------------------------- */}
+      {assignModalRole && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4 border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <UserCheck className="text-brand-navy" size={22} />
+                <h3 className="text-base sm:text-lg font-bold text-brand-navy">
+                  Assign Employees to '{assignModalRole.name}'
+                </h3>
+              </div>
+              <button onClick={() => setAssignModalRole(null)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={employeeSearch}
+                onChange={(e) => setEmployeeSearch(e.target.value)}
+                placeholder="Search employee by name, email, or department..."
+                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:ring-1 focus:ring-brand-navy"
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-500 font-semibold px-1">
+              <span>Selected: {selectedEmployeeIds.length} Employee(s)</span>
+              <button
+                type="button"
+                onClick={() =>
+                  selectedEmployeeIds.length === filteredEmployeesForAssign.length
+                    ? setSelectedEmployeeIds([])
+                    : setSelectedEmployeeIds(filteredEmployeesForAssign.map((e) => e._id))
+                }
+                className="text-brand-navy font-bold hover:underline cursor-pointer"
+              >
+                {selectedEmployeeIds.length === filteredEmployeesForAssign.length ? 'Deselect All' : 'Select All'}
+              </button>
+            </div>
+
+            <div className="max-h-64 overflow-y-auto space-y-1.5 border border-slate-200 rounded-xl p-2 bg-slate-50/50">
+              {filteredEmployeesForAssign.map((emp) => {
+                const isSelected = selectedEmployeeIds.includes(emp._id);
+                return (
+                  <label
+                    key={emp._id}
+                    className={`flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all ${
+                      isSelected ? 'bg-blue-50/80 border-blue-200 text-brand-navy font-semibold' : 'bg-white border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleEmployeeSelection(emp._id)}
+                        className="rounded text-brand-navy focus:ring-brand-navy"
+                      />
+                      <div>
+                        <div className="text-xs font-bold text-slate-800">{emp.name || emp.email?.split('@')[0]}</div>
+                        <div className="text-[11px] text-slate-500">{emp.email} • {emp.department || 'Operations'}</div>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                      {emp.roleName || 'Staff'}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t">
+              <button
+                type="button"
+                onClick={() => setAssignModalRole(null)}
+                className="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveRoleAssignments}
+                className="px-4 py-2 bg-brand-navy text-white text-xs font-bold rounded-lg hover:bg-slate-800"
+              >
+                Save Role Assignments ({selectedEmployeeIds.length})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* -------------------------------------------------------------------------- */}
+      {/* 3. GUIDED REASSIGNMENT & DELETE CONFIRMATION MODAL */}
+      {/* -------------------------------------------------------------------------- */}
+      {deleteConfirmationRole && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 border border-rose-200">
+            <div className="flex items-center gap-3 text-rose-600 border-b border-slate-200 pb-3">
+              <AlertTriangle size={24} className="shrink-0" />
+              <div>
+                <h3 className="text-lg font-bold text-slate-800">Role Assigned to Employees</h3>
+                <p className="text-xs text-slate-500">Reassignment required before role deletion</p>
+              </div>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-900 space-y-1">
+              <div className="font-bold">
+                ⚠️ Role '{deleteConfirmationRole.role.name}' is currently held by {deleteConfirmationRole.userCount} employee(s).
+              </div>
+              <p>Employees cannot be left without an active role. Please select a replacement role below:</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Reassign Employees To *</label>
+              <select
+                value={reassignTargetRoleId}
+                onChange={(e) => setReassignTargetRoleId(e.target.value)}
+                className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-navy font-semibold"
+              >
+                {roles
+                  .filter((r) => r._id !== deleteConfirmationRole.role._id)
+                  .map((r) => (
+                    <option key={r._id} value={r._id}>
+                      {r.name} ({r.isSystemRole ? 'System Role' : 'Custom Role'})
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmationRole(null)}
+                className="px-4 py-2 bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmReassignAndDelete}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg shadow-sm"
+              >
+                Reassign Employees & Delete Role
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default AdminRolesPage;
