@@ -419,3 +419,213 @@ const AdminUsersPage = () => {
                 Confirm Approval
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* REJECT USER MODAL */}
+      {rejectModalUser && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-bold text-rose-900">Reject User Registration</h3>
+              <button onClick={() => setRejectModalUser(null)} className="text-slate-400 hover:text-slate-600">
+                <X size={20} />
+              </button>
+            </div>
+            <p className="text-sm text-slate-600">
+              Provide a reason for declining registration for <strong>{rejectModalUser.name}</strong>.
+            </p>
+            <textarea
+              rows={3}
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              placeholder="e.g. Employee details could not be verified with HR."
+              className="w-full p-2.5 text-sm border border-slate-300 rounded-md focus:ring-2 focus:ring-rose-500"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setRejectModalUser(null)} className="px-4 py-2 bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold rounded-md">
+                Cancel
+              </button>
+              <button onClick={handleReject} className="px-4 py-2 bg-rose-600 text-white text-xs sm:text-sm font-bold rounded-md hover:bg-rose-700">
+                Confirm Rejection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT USER MODAL */}
+      {editModalUser && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-bold text-brand-navy">Edit Employee Profile</h3>
+              <button onClick={() => setEditModalUser(null)} className="text-slate-400 hover:text-slate-600">
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleEditSave} className="space-y-3 text-sm">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.name}
+                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-md"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={editForm.email}
+                    onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Phone</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.phone}
+                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-md"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Department</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.department}
+                    onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-md"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Designation</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.designation}
+                    onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-md"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Assigned Role</label>
+                <select
+                  value={editForm.roleId}
+                  onChange={(e) => setEditForm({ ...editForm, roleId: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-md bg-white font-medium"
+                >
+                  {roles.map((r) => (
+                    <option key={r._id} value={r._id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-4 border-t">
+                <button type="button" onClick={() => setEditModalUser(null)} className="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-md">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 bg-brand-navy text-white font-bold rounded-md hover:bg-slate-800">
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE USER CONFIRMATION MODAL */}
+      {deleteModalUser && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3 text-rose-600">
+              <AlertTriangle size={24} />
+              <h3 className="text-lg font-bold text-brand-navy">Delete User Account</h3>
+            </div>
+            <p className="text-sm text-slate-600">
+              Are you sure you want to permanently delete the account for <strong>{deleteModalUser.name}</strong> ({deleteModalUser.email})?
+              This action will be recorded in the security audit trail.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setDeleteModalUser(null)} className="px-4 py-2 bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold rounded-md">
+                Cancel
+              </button>
+              <button onClick={handleDeleteConfirm} className="px-4 py-2 bg-rose-600 text-white text-xs sm:text-sm font-bold rounded-md hover:bg-rose-700">
+                Confirm Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ASSIGN ROLE QUICK MODAL */}
+      {assignRoleModalUser && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-lg font-bold text-brand-navy">Assign Role to Employee</h3>
+              <button onClick={() => setAssignRoleModalUser(null)} className="text-slate-400 hover:text-slate-600">
+                <X size={20} />
+              </button>
+            </div>
+            <p className="text-sm text-slate-600">
+              Select an enterprise role for <strong>{assignRoleModalUser.name}</strong> ({assignRoleModalUser.email}):
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Enterprise Role</label>
+              <select
+                value={assignRoleId}
+                onChange={(e) => setAssignRoleId(e.target.value)}
+                className="w-full px-3 py-2 border rounded-md bg-white font-medium text-sm"
+              >
+                {roles.map((r) => (
+                  <option key={r._id} value={r._id}>
+                    {r.name} ({r.isSystemRole ? 'System Role' : 'Custom Role'})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-3 border-t">
+              <button onClick={() => setAssignRoleModalUser(null)} className="px-4 py-2 bg-slate-100 text-slate-700 text-xs sm:text-sm font-semibold rounded-md">
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  if (!assignRoleId) return;
+                  try {
+                    const res = await roleService.assignRoleToUsers(assignRoleId, [assignRoleModalUser._id]);
+                    if (res.success) {
+                      toast.success(res.message);
+                      setAssignRoleModalUser(null);
+                      fetchUsersAndRoles();
+                    }
+                  } catch (err) {
+                    toast.error(err.response?.data?.message || 'Failed to assign role.');
+                  }
+                }}
+                className="px-4 py-2 bg-brand-navy text-white text-xs sm:text-sm font-bold rounded-md hover:bg-slate-800"
+              >
+                Update Role Assignment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default AdminUsersPage;
