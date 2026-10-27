@@ -110,3 +110,114 @@ const MasterDataDocument = ({
               <span style={{ color: '#059669', fontSize: '13px', fontWeight: 'bold' }}>{activeCount}</span>
             </div>
             <div className="text-center">
+              <span style={{ color: '#dc2626', fontSize: '10px', display: 'block' }}>INACTIVE</span>
+              <span style={{ color: '#dc2626', fontSize: '13px', fontWeight: 'bold' }}>{inactiveCount}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Table */}
+        {type === 'items' ? (
+          <table
+            className="w-full border-collapse mb-6"
+            style={{ border: '1px solid #0F2A47', tableLayout: 'fixed', width: '100%' }}
+          >
+            <thead>
+              <tr style={{ backgroundColor: '#0F2A47', color: '#ffffff' }}>
+                <th style={{ padding: '6px 8px', border: '1px solid #0F2A47', fontSize: '11px', fontWeight: 'bold', width: '5%', textAlign: 'center', verticalAlign: 'middle' }}>Sr.</th>
+                <th style={{ padding: '6px 8px', border: '1px solid #0F2A47', fontSize: '11px', fontWeight: 'bold', width: '15%', textAlign: 'center', verticalAlign: 'middle' }}>Item Code</th>
+                <th style={{ padding: '6px 8px', border: '1px solid #0F2A47', fontSize: '11px', fontWeight: 'bold', width: '48%', textAlign: 'left', verticalAlign: 'middle' }}>Item Description</th>
+                <th style={{ padding: '6px 8px', border: '1px solid #0F2A47', fontSize: '11px', fontWeight: 'bold', width: '10%', textAlign: 'center', verticalAlign: 'middle' }}>UM</th>
+                <th style={{ padding: '6px 8px', border: '1px solid #0F2A47', fontSize: '11px', fontWeight: 'bold', width: '10%', textAlign: 'center', verticalAlign: 'middle' }}>Status</th>
+                <th style={{ padding: '6px 8px', border: '1px solid #0F2A47', fontSize: '11px', fontWeight: 'bold', width: '12%', textAlign: 'center', verticalAlign: 'middle' }}>Created Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {records.map((item, idx) => (
+                <tr key={idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                  <td style={{ padding: '5px 6px', border: '1px solid #cbd5e1', fontSize: '11px', textAlign: 'center', verticalAlign: 'middle', color: '#334155' }}>{idx + 1}</td>
+                  <td style={{ padding: '5px 6px', border: '1px solid #cbd5e1', fontSize: '11px', fontFamily: 'monospace', fontWeight: 'bold', textAlign: 'center', verticalAlign: 'middle', color: '#0F2A47' }}>{item.itemCode || '-'}</td>
+                  <td style={{ padding: '5px 6px', border: '1px solid #cbd5e1', fontSize: '11px', color: '#1e293b', wordBreak: 'break-word', fontWeight: 500, verticalAlign: 'middle' }}>{item.description}</td>
+                  <td style={{ padding: '5px 6px', border: '1px solid #cbd5e1', fontSize: '11px', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold', color: '#334155' }}>{item.um}</td>
+                  <td style={{ padding: '5px 6px', border: '1px solid #cbd5e1', fontSize: '10px', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold', color: item.status === 'ACTIVE' ? '#059669' : '#64748b' }}>
+                    {item.status}
+                  </td>
+                  <td style={{ padding: '5px 6px', border: '1px solid #cbd5e1', fontSize: '10px', textAlign: 'center', verticalAlign: 'middle', color: '#64748b' }}>
+                    {item.createdAt ? format(new Date(item.createdAt), 'dd/MM/yyyy') : '-'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <table
+            className="w-full border-collapse mb-6"
+            style={{ border: '1px solid #0F2A47', tableLayout: 'fixed', width: '100%' }}
+          >
+            <thead>
+              <tr style={{ backgroundColor: '#0F2A47', color: '#ffffff' }}>
+                <th style={{ padding: '6px 5px', border: '1px solid #0F2A47', fontSize: '10px', fontWeight: 'bold', width: '5%', textAlign: 'center', verticalAlign: 'middle' }}>Sr.</th>
+                <th style={{ padding: '6px 5px', border: '1px solid #0F2A47', fontSize: '10px', fontWeight: 'bold', width: '13%', textAlign: 'center', verticalAlign: 'middle' }}>Vendor Code</th>
+                <th style={{ padding: '6px 5px', border: '1px solid #0F2A47', fontSize: '10px', fontWeight: 'bold', width: '25%', textAlign: 'left', verticalAlign: 'middle' }}>Vendor / Company Name</th>
+                <th style={{ padding: '6px 5px', border: '1px solid #0F2A47', fontSize: '10px', fontWeight: 'bold', width: '22%', textAlign: 'left', verticalAlign: 'middle' }}>Address / City</th>
+                <th style={{ padding: '6px 5px', border: '1px solid #0F2A47', fontSize: '10px', fontWeight: 'bold', width: '14%', textAlign: 'center', verticalAlign: 'middle' }}>GSTIN</th>
+                <th style={{ padding: '6px 5px', border: '1px solid #0F2A47', fontSize: '10px', fontWeight: 'bold', width: '10%', textAlign: 'center', verticalAlign: 'middle' }}>PAN Card</th>
+                <th style={{ padding: '6px 5px', border: '1px solid #0F2A47', fontSize: '10px', fontWeight: 'bold', width: '5%', textAlign: 'center', verticalAlign: 'middle' }}>Status</th>
+                <th style={{ padding: '6px 5px', border: '1px solid #0F2A47', fontSize: '10px', fontWeight: 'bold', width: '6%', textAlign: 'center', verticalAlign: 'middle' }}>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {records.map((vendor, idx) => {
+                const fullAddr = [vendor.address, vendor.city, vendor.pincode].filter(Boolean).join(', ');
+                return (
+                  <tr key={idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                    <td style={{ padding: '5px 5px', border: '1px solid #cbd5e1', fontSize: '10px', textAlign: 'center', verticalAlign: 'middle', color: '#334155' }}>{idx + 1}</td>
+                    <td style={{ padding: '5px 5px', border: '1px solid #cbd5e1', fontSize: '10px', fontFamily: 'monospace', fontWeight: 'bold', textAlign: 'center', verticalAlign: 'middle', color: '#0F2A47' }}>{vendor.vendorCode || '-'}</td>
+                    <td style={{ padding: '5px 5px', border: '1px solid #cbd5e1', fontSize: '10px', color: '#1e293b', wordBreak: 'break-word', fontWeight: 'bold', verticalAlign: 'middle' }}>{vendor.vendorName}</td>
+                    <td style={{ padding: '5px 5px', border: '1px solid #cbd5e1', fontSize: '9.5px', color: '#334155', wordBreak: 'break-word', verticalAlign: 'middle' }}>{fullAddr || '-'}</td>
+                    <td style={{ padding: '5px 5px', border: '1px solid #cbd5e1', fontSize: '9.5px', fontFamily: 'monospace', textAlign: 'center', verticalAlign: 'middle', color: '#1e293b' }}>{vendor.gstin || '-'}</td>
+                    <td style={{ padding: '5px 5px', border: '1px solid #cbd5e1', fontSize: '9.5px', fontFamily: 'monospace', textAlign: 'center', verticalAlign: 'middle', color: '#1e293b' }}>{vendor.panCard || '-'}</td>
+                    <td style={{ padding: '5px 5px', border: '1px solid #cbd5e1', fontSize: '9px', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold', color: vendor.status === 'ACTIVE' ? '#059669' : '#64748b' }}>
+                      {vendor.status}
+                    </td>
+                    <td style={{ padding: '5px 5px', border: '1px solid #cbd5e1', fontSize: '9px', textAlign: 'center', verticalAlign: 'middle', color: '#64748b' }}>
+                      {vendor.createdAt ? format(new Date(vendor.createdAt), 'dd/MM/yy') : '-'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Footer Signatures */}
+      <div className="pt-6 border-t border-slate-300 mt-auto flex-shrink-0" style={{ pageBreakInside: 'avoid', breakInside: 'avoid', marginTop: 'auto' }}>
+        <div className="grid grid-cols-3 gap-6 text-center mb-2">
+          <div>
+            <div className="h-10 border-b border-slate-400 mb-1"></div>
+            <p style={{ fontSize: '11px', fontWeight: 'bold', color: '#0F2A47' }}>Prepared By</p>
+            <p style={{ fontSize: '10px', color: '#64748b' }}>System Admin</p>
+          </div>
+          <div>
+            <div className="h-10 border-b border-slate-400 mb-1"></div>
+            <p style={{ fontSize: '11px', fontWeight: 'bold', color: '#0F2A47' }}>Verified By</p>
+            <p style={{ fontSize: '10px', color: '#64748b' }}>Master Data Manager</p>
+          </div>
+          <div>
+            <div className="h-10 border-b border-slate-400 mb-1"></div>
+            <p style={{ fontSize: '11px', fontWeight: 'bold', color: '#0F2A47' }}>Authorized Signatory</p>
+            <p style={{ fontSize: '10px', color: '#64748b' }}>Maruti Denim ERP</p>
+          </div>
+        </div>
+        <div className="flex justify-between items-center text-[10px] text-slate-400 border-t border-slate-200 pt-2">
+          <span>This is an official computer-generated master data report.</span>
+          <span className="font-semibold text-slate-500">Maruti Nandan Denim Pvt Ltd</span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default MasterDataDocument;
+
