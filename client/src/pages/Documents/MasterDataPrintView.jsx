@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import MasterDataDocument from '../../components/documents/MasterDataDocument';
 import { masterDataService } from '../../services/masterDataService';
+import { itemMasterList as fallbackMasterList } from '../../data/itemMasterData';
 
 const MasterDataPrintView = () => {
   const [searchParams] = useSearchParams();
@@ -25,19 +26,45 @@ const MasterDataPrintView = () => {
             search,
             status,
             page: 1,
-            limit: 5000 // Get all for print
+            limit: 10000 // Get all for print
           });
+          if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
+            setRecords(res.data);
+          } else {
+            // Fallback to complete catalog
+            let list = fallbackMasterList.map((itm, i) => ({
+              _id: `sys_${i}`,
+              id: `sys_${i}`,
+              itemCode: `ITEM-${String(i + 1).padStart(4, '0')}`,
+              description: itm.description,
+              um: itm.uom || itm.um || 'Nos',
+              status: 'ACTIVE',
+              createdBy: 'Master Catalog',
+              createdAt: new Date().toISOString()
+            }));
+            if (status !== 'ALL') {
+              list = list.filter(i => i.status === status);
+            }
+            if (search) {
+              const s = search.toLowerCase().trim();
+              list = list.filter(i =>
+                (i.description && i.description.toLowerCase().includes(s)) ||
+                (i.itemCode && i.itemCode.toLowerCase().includes(s)) ||
+                (i.um && i.um.toLowerCase().includes(s))
+              );
+            }
+            setRecords(list);
+          }
         } else {
           res = await masterDataService.getVendors({
             search,
             status,
             page: 1,
-            limit: 5000
+            limit: 10000
           });
-        }
-
-        if (res.success) {
-          setRecords(res.data || []);
+          if (res?.success) {
+            setRecords(res.data || []);
+          }
         }
       } catch (err) {
         console.error('Error fetching master data print records:', err);
