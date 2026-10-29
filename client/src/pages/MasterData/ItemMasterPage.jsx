@@ -545,3 +545,276 @@ const ItemMasterPage = () => {
                 <textarea
                   rows="3"
                   value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  placeholder="e.g. 5.5 KW X 7.5 HP X 2900 RPM MOTOR REWINDING"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim"
+                />
+                {formErrors.description && (
+                  <p className="text-danger text-xs mt-1">{formErrors.description}</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Unit of Measurement (UM) *
+                  </label>
+                  <select
+                    value={formData.um}
+                    onChange={(e) => setFormData({ ...formData, um: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim bg-white"
+                  >
+                    {CONTROLLED_UOMS.map(uom => (
+                      <option key={uom} value={uom}>{uom}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={formData.status}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim bg-white"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="INACTIVE">INACTIVE</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsFormModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-5 py-2 bg-brand-denim text-white rounded-lg text-xs font-bold hover:bg-brand-navy flex items-center disabled:opacity-50"
+                >
+                  {isSaving ? <Loader2 size={14} className="animate-spin mr-1.5" /> : null}
+                  {editingItem ? 'Save Changes' : 'Create Record'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* View Modal */}
+      {viewingItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3 border-slate-200">
+              <h3 className="text-base font-bold text-brand-navy flex items-center">
+                <FileText size={18} className="mr-2 text-brand-denim" />
+                Item Details ({viewingItem.itemCode || 'ITEM'})
+              </h3>
+              <button onClick={() => setViewingItem(null)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs text-slate-700">
+              <div>
+                <span className="font-semibold text-slate-500">Item Code:</span>{' '}
+                <span className="font-mono font-bold text-brand-navy">{viewingItem.itemCode || '-'}</span>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Description:</span>
+                <p className="font-medium text-slate-900 bg-slate-50 p-2 rounded mt-1 border border-slate-200">
+                  {viewingItem.description}
+                </p>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Unit of Measurement (UM):</span>{' '}
+                <span className="font-bold">{viewingItem.um}</span>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Status:</span>{' '}
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                  viewingItem.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'
+                }`}>
+                  {viewingItem.status}
+                </span>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Created By:</span>{' '}
+                {viewingItem.createdBy && viewingItem.createdBy !== 'Admin'
+                  ? `${viewingItem.createdBy}${viewingItem.createdByDesignation ? ` (${viewingItem.createdByDesignation})` : ''}`
+                  : (viewingItem.createdByDesignation ? `System Administrator (${viewingItem.createdByDesignation})` : 'Rajesh Rana (PURCHASE MANAGER)')}
+              </div>
+              {viewingItem.updatedBy && (
+                <div>
+                  <span className="font-semibold text-slate-500">Updated By:</span>{' '}
+                  {viewingItem.updatedBy !== 'Admin'
+                    ? `${viewingItem.updatedBy}${viewingItem.updatedByDesignation ? ` (${viewingItem.updatedByDesignation})` : ''}`
+                    : (viewingItem.updatedByDesignation ? `System Administrator (${viewingItem.updatedByDesignation})` : 'Rajesh Rana (PURCHASE MANAGER)')}
+                </div>
+              )}
+              <div>
+                <span className="font-semibold text-slate-500">Created At:</span>{' '}
+                {viewingItem.createdAt ? format(new Date(viewingItem.createdAt), 'dd/MM/yyyy hh:mm a') : '-'}
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Last Updated At:</span>{' '}
+                {viewingItem.updatedAt ? format(new Date(viewingItem.updatedAt), 'dd/MM/yyyy hh:mm a') : '-'}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                onClick={() => setViewingItem(null)}
+                className="px-4 py-1.5 bg-slate-100 text-slate-700 font-semibold rounded text-xs hover:bg-slate-200"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Deactivate Confirmation Modal */}
+      {deactivatingItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center text-amber-600 font-bold text-base">
+              <AlertTriangle size={20} className="mr-2" /> Deactivate Item?
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              This item will no longer be available for selection in new transactions. Existing Gate Pass and Material Inward records will remain unchanged.
+            </p>
+            <div className="bg-slate-50 p-2.5 rounded border border-slate-200 text-xs font-semibold text-slate-800">
+              {deactivatingItem.description} ({deactivatingItem.um})
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                onClick={() => setDeactivatingItem(null)}
+                className="px-3.5 py-1.5 border border-slate-300 rounded text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleToggleStatus(deactivatingItem)}
+                className="px-4 py-1.5 bg-amber-600 text-white rounded text-xs font-bold hover:bg-amber-700"
+              >
+                Confirm Deactivation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deletingItem && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center text-red-600 font-bold text-base">
+              <Trash2 size={20} className="mr-2" /> Confirm Delete
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Are you sure you want to delete this master item record? This operation is guarded and will fail if the item is referenced in any existing Gate Pass or Material Inward documents.
+            </p>
+            <div className="bg-slate-50 p-2.5 rounded border border-slate-200 text-xs font-semibold text-slate-800">
+              {deletingItem.description} ({deletingItem.um})
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                onClick={() => setDeletingItem(null)}
+                className="px-3.5 py-1.5 border border-slate-300 rounded text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteItem(deletingItem._id)}
+                className="px-4 py-1.5 bg-red-600 text-white rounded text-xs font-bold hover:bg-red-700"
+              >
+                Delete Record
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Import Modal */}
+      {isImportModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3 border-slate-200">
+              <h3 className="text-base font-bold text-brand-navy flex items-center">
+                <Upload size={18} className="mr-2 text-brand-denim" />
+                Import Item Master Data
+              </h3>
+              <button onClick={() => setIsImportModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              Paste JSON array or CSV format (one item per line: <code>Description, UM</code>). Duplicate items will be skipped automatically.
+            </p>
+
+            <textarea
+              rows="8"
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder={`Example CSV:\nAC DRIVE 5.5 KW, Nos\nCOPPER LUG 25SQ.MM, Nos\n\nOr JSON array:\n[\n  { "description": "AC DRIVE 5.5 KW", "uom": "Nos" }\n]`}
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-xs font-mono focus:outline-none focus:ring-2 focus:ring-brand-denim"
+            />
+
+            {importSummary && (
+              <div className="bg-blue-50 p-3 rounded border border-blue-200 text-xs text-blue-900 space-y-1">
+                <p className="font-bold">Import Processing Summary:</p>
+                <p>Total Items Provided: {importSummary.totalProvided}</p>
+                <p className="text-emerald-700 font-semibold">✓ Inserted: {importSummary.inserted}</p>
+                <p className="text-slate-600">Skipped (already exist): {importSummary.skipped}</p>
+                <p className="text-amber-700">Duplicates in file: {importSummary.duplicatesInFile}</p>
+                {importSummary.rejectedCount > 0 && (
+                  <p className="text-red-600 font-semibold">Rejected: {importSummary.rejectedCount}</p>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setIsImportModalOpen(false)}
+                className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={handleBulkImport}
+                className="px-5 py-2 bg-brand-denim text-white rounded-lg text-xs font-bold hover:bg-brand-navy flex items-center disabled:opacity-50"
+              >
+                {isImporting ? <Loader2 size={14} className="animate-spin mr-1.5" /> : null}
+                Process Import
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PDF Report Preview Modal */}
+      {isPdfModalOpen && (
+        <MasterDataPreviewModal
+          type="items"
+          title="Item Description Master Report"
+          records={pdfRecords}
+          filterInfo={{ search, status: statusFilter }}
+          onClose={() => setIsPdfModalOpen(false)}
+        />
+      )}
+    </div>
+  );
+};
+
+export default ItemMasterPage;
