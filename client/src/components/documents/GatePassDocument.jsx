@@ -197,3 +197,203 @@ const GatePassDocument = ({ gatePass: directGatePass, data }) => {
           <div className="flex-1 text-left flex flex-col justify-center">
             <h1
               style={{
+                color: '#D91B1B',
+                fontFamily: 'Arial, Helvetica, sans-serif',
+                fontSize: '24px',
+                fontWeight: 900,
+                letterSpacing: '0.5px',
+                lineHeight: '1.2',
+                whiteSpace: 'nowrap',
+                textTransform: 'uppercase'
+              }}
+            >
+              {compInfo.name}
+            </h1>
+            <p style={{ fontSize: '11px', fontWeight: 700, color: '#0f172a', marginTop: '4px', lineHeight: '1.3' }}>
+              {compInfo.address}
+            </p>
+            <p style={{ fontSize: '11px', fontWeight: 700, color: '#0f172a', marginTop: '2px', lineHeight: '1.3' }}>
+              E-mail : {compInfo.email} | GSTIN: {compInfo.gstin}
+            </p>
+          </div>
+        </div>
+
+        {/* Centered GATE PASS Banner */}
+        <div className="text-center my-3 flex justify-center">
+          <h2
+            style={{
+              borderBottom: '2px solid #0F2A47',
+              backgroundColor: '#F8FAFC',
+              color: '#0F2A47',
+              fontSize: '16px',
+              fontWeight: 'bold',
+              letterSpacing: '1.5px',
+              padding: '5px 26px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              lineHeight: '1',
+              textTransform: 'uppercase'
+            }}
+          >
+            GATE PASS
+          </h2>
+        </div>
+
+        {/* Meta Info Section - All centered horizontally and vertically */}
+        <div className="grid grid-cols-3 gap-4 mb-3 p-3 rounded" style={{ backgroundColor: '#F8FAFC', border: '1px solid #e2e8f0' }}>
+          <div className="text-center flex flex-col items-center justify-center">
+            <p style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', textTransform: 'uppercase' }}>Gate Pass No.</p>
+            <p style={{ fontSize: '15px', fontWeight: 'bold', color: '#0F2A47', marginTop: '2px' }}>
+              {gatePass.gatePassNumber || gatePass.passNumber || gatePass.passNo || 'GP-1001'}
+            </p>
+          </div>
+          <div className="text-center flex flex-col items-center justify-center">
+            <p style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', textTransform: 'uppercase' }}>Pass Type</p>
+            <p style={{ fontSize: '15px', fontWeight: 'bold', color: '#0F2A47', marginTop: '2px' }}>
+              {gatePass.passType || gatePass.type || 'Returnable'}
+            </p>
+          </div>
+          <div className="text-center flex flex-col items-center justify-center">
+            <p style={{ fontSize: '11px', fontWeight: 'bold', color: '#64748b', textTransform: 'uppercase' }}>Date</p>
+            <p style={{ fontSize: '15px', fontWeight: 'bold', color: '#0F2A47', marginTop: '2px' }}>
+              {safeFormatDate(gatePass.date || gatePass.createdAt, 'dd/MM/yyyy')}
+            </p>
+          </div>
+        </div>
+
+        {/* Extended Details Grid: Party, Department, Vehicle, Driver, Purpose */}
+        <div className="mb-4 p-3 rounded" style={{ border: '1px solid #e2e8f0', backgroundColor: '#ffffff' }}>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-2" style={{ fontSize: '12.5px' }}>
+            <div>
+              <span style={{ color: '#64748b', fontWeight: 600 }}>Party Name:</span>{' '}
+              <strong style={{ color: '#0F2A47', fontSize: '13.5px', wordBreak: 'break-word' }}>
+                {gatePass.companyName || gatePass.partyName || gatePass.vendorName || gatePass.vendor || gatePass.vendorId?.name || gatePass.vendorId?.companyName || gatePass.vendorId?.vendorName || 'N/A'}
+              </strong>
+            </div>
+            {(gatePass.vendorAddress || gatePass.vendorId?.address) && (
+              <div>
+                <span style={{ color: '#64748b', fontWeight: 600 }}>Address:</span>{' '}
+                <strong style={{ color: '#1e293b' }}>
+                  {[
+                    gatePass.vendorAddress || gatePass.vendorId?.address,
+                    gatePass.vendorCity || gatePass.vendorId?.city,
+                    gatePass.vendorPincode || gatePass.vendorId?.pincode
+                  ].filter(Boolean).join(', ')}
+                </strong>
+              </div>
+            )}
+            {(gatePass.vendorGstin || gatePass.vendorId?.gstin) && (
+              <div>
+                <span style={{ color: '#64748b', fontWeight: 600 }}>GSTIN:</span>{' '}
+                <strong style={{ color: '#1e293b', fontFamily: 'monospace' }}>{gatePass.vendorGstin || gatePass.vendorId?.gstin}</strong>
+              </div>
+            )}
+            {(gatePass.vendorPanCard || gatePass.vendorId?.panCard) && (
+              <div>
+                <span style={{ color: '#64748b', fontWeight: 600 }}>PAN Card:</span>{' '}
+                <strong style={{ color: '#1e293b', fontFamily: 'monospace' }}>{gatePass.vendorPanCard || gatePass.vendorId?.panCard}</strong>
+              </div>
+            )}
+            {gatePass.department && (
+              <div>
+                <span style={{ color: '#64748b', fontWeight: 600 }}>Department:</span>{' '}
+                <strong style={{ color: '#1e293b' }}>{gatePass.department}</strong>
+              </div>
+            )}
+            {gatePass.costCentre && (
+              <div>
+                <span style={{ color: '#64748b', fontWeight: 600 }}>Cost Centre:</span>{' '}
+                <strong style={{ color: '#1e293b' }}>{gatePass.costCentre}</strong>
+              </div>
+            )}
+            {gatePass.vehicleNumber && (
+              <div>
+                <span style={{ color: '#64748b', fontWeight: 600 }}>Vehicle No:</span>{' '}
+                <strong style={{ color: '#1e293b' }}>{gatePass.vehicleNumber}</strong>
+              </div>
+            )}
+            {gatePass.driverName && (
+              <div>
+                <span style={{ color: '#64748b', fontWeight: 600 }}>Driver Name:</span>{' '}
+                <strong style={{ color: '#1e293b' }}>{gatePass.driverName}</strong>
+              </div>
+            )}
+            {gatePass.purpose && (
+              <div className="col-span-2">
+                <span style={{ color: '#64748b', fontWeight: 600 }}>Purpose:</span>{' '}
+                <strong style={{ color: '#1e293b', wordBreak: 'break-word' }}>{gatePass.purpose}</strong>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Items Table - Centered horizontally and vertically */}
+        <table className="w-full border-collapse mb-4" style={{ border: '1px solid #0F2A47', tableLayout: 'fixed' }}>
+          <thead>
+            <tr style={{ backgroundColor: '#0F2A47', color: '#ffffff' }}>
+              <th style={{ padding: '8px 6px', border: '1px solid #0F2A47', fontSize: '11.5px', fontWeight: 'bold', textTransform: 'uppercase', width: '38px', textAlign: 'center', verticalAlign: 'middle' }}>Sr.</th>
+              <th style={{ padding: '8px 8px', border: '1px solid #0F2A47', fontSize: '11.5px', fontWeight: 'bold', textTransform: 'uppercase', textAlign: 'center', verticalAlign: 'middle' }}>Description</th>
+              <th style={{ padding: '8px 8px', border: '1px solid #0F2A47', fontSize: '11.5px', fontWeight: 'bold', textTransform: 'uppercase', width: '135px', textAlign: 'center', verticalAlign: 'middle' }}>Category</th>
+              <th style={{ padding: '8px 6px', border: '1px solid #0F2A47', fontSize: '11.5px', fontWeight: 'bold', textTransform: 'uppercase', width: '55px', textAlign: 'center', verticalAlign: 'middle' }}>Qty</th>
+              <th style={{ padding: '8px 6px', border: '1px solid #0F2A47', fontSize: '11.5px', fontWeight: 'bold', textTransform: 'uppercase', width: '50px', textAlign: 'center', verticalAlign: 'middle' }}>UM</th>
+              <th style={{ padding: '8px 6px', border: '1px solid #0F2A47', fontSize: '11.5px', fontWeight: 'bold', textTransform: 'uppercase', width: '110px', textAlign: 'center', verticalAlign: 'middle' }}>Cost Centre</th>
+              <th style={{ padding: '8px 8px', border: '1px solid #0F2A47', fontSize: '11.5px', fontWeight: 'bold', textTransform: 'uppercase', width: '18%', textAlign: 'center', verticalAlign: 'middle' }}>Remarks</th>
+            </tr>
+          </thead>
+          <tbody>
+            {gatePass.items?.map((item, idx) => (
+              <tr key={idx} style={{ backgroundColor: idx % 2 === 0 ? '#ffffff' : '#f8fafc', pageBreakInside: 'avoid' }}>
+                <td style={{ padding: '7px 6px', border: '1px solid #cbd5e1', fontSize: '12px', textAlign: 'center', verticalAlign: 'middle', color: '#334155', fontWeight: 600 }}>{item.serialNumber || idx + 1}</td>
+                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontSize: '12px', textAlign: 'center', verticalAlign: 'middle', color: '#1e293b', fontWeight: 600, wordBreak: 'break-word' }}>{item.description}</td>
+                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontSize: '12px', textAlign: 'center', verticalAlign: 'middle', fontWeight: 600, color: '#334155' }}>{item.category || '-'}</td>
+                <td style={{ padding: '7px 6px', border: '1px solid #cbd5e1', fontSize: '12.5px', textAlign: 'center', verticalAlign: 'middle', fontWeight: 'bold', color: '#0F2A47' }}>{item.quantity}</td>
+                <td style={{ padding: '7px 6px', border: '1px solid #cbd5e1', fontSize: '12px', textAlign: 'center', verticalAlign: 'middle', color: '#334155', fontWeight: 600 }}>{item.uom || 'Nos'}</td>
+                <td style={{ padding: '7px 6px', border: '1px solid #cbd5e1', fontSize: '12px', textAlign: 'center', verticalAlign: 'middle', color: '#334155', wordBreak: 'break-word', fontWeight: 600 }}>{item.costCentre || gatePass.costCentre || '-'}</td>
+                <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', fontSize: '12px', textAlign: 'center', verticalAlign: 'middle', color: '#334155', wordBreak: 'break-word', fontWeight: 600 }}>{item.remarks || '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Footer & Dynamic Signatures */}
+      <div className="pt-6 border-slate-300 mt-auto flex-shrink-0" style={{ pageBreakInside: 'avoid' }}>
+        <div className="grid grid-cols-3 gap-6 text-center">
+          {/* 1. Prepared By - login employee name and designation */}
+          <div>
+            <div className="h-10 border-b border-slate-400 mb-1"></div>
+            <p style={{ fontSize: '12.5px', fontWeight: 'bold', color: '#0F2A47' }}>Prepared By</p>
+            <p style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px', fontWeight: 600 }}>
+              {preparedByText}
+            </p>
+          </div>
+
+          {/* 2. Received By */}
+          <div>
+            <div className="h-10 border-b border-slate-400 mb-1"></div>
+            <p style={{ fontSize: '12.5px', fontWeight: 'bold', color: '#0F2A47' }}>Received By</p>
+            <p style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px', fontWeight: 600 }}>Receiver Sign & Stamp</p>
+          </div>
+
+          {/* 3. Authorised By - company name in which employee login */}
+          <div>
+            <div className="h-10 border-b border-slate-400 mb-1"></div>
+            <p style={{ fontSize: '12.5px', fontWeight: 'bold', color: '#0F2A47' }}>Authorised By</p>
+            <p style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px', fontWeight: 700 }}>
+              {compInfo.name}
+            </p>
+          </div>
+        </div>
+
+        <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '14px', paddingTop: '6px', textAlign: 'center' }}>
+          <p style={{ fontSize: '11px', fontWeight: 600, color: '#64748b' }}>
+            {compInfo.name} | Gate Pass Management System | Computer Generated Voucher
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default GatePassDocument;
