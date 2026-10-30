@@ -484,3 +484,246 @@ const VendorMasterPage = () => {
                   <input
                     type="text"
                     value={formData.pincode}
+                    onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+                    placeholder="e.g. 382220"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    GSTIN Number <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.gstin}
+                    onChange={(e) => setFormData({ ...formData, gstin: e.target.value.toUpperCase() })}
+                    placeholder="e.g. 24AAAAA0000A1Z5"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim font-mono uppercase"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    PAN Card Number <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.panCard}
+                    onChange={(e) => setFormData({ ...formData, panCard: e.target.value.toUpperCase() })}
+                    placeholder="e.g. ABCDE1234F"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim font-mono uppercase"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Status
+                </label>
+                <select
+                  value={formData.status}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim bg-white"
+                >
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="INACTIVE">INACTIVE</option>
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsFormModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-5 py-2 bg-brand-denim text-white rounded-lg text-xs font-bold hover:bg-brand-navy flex items-center disabled:opacity-50"
+                >
+                  {isSaving ? <Loader2 size={14} className="animate-spin mr-1.5" /> : null}
+                  {editingVendor ? 'Save Changes' : 'Create Vendor'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* View Modal */}
+      {viewingVendor && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3 border-slate-200">
+              <h3 className="text-base font-bold text-brand-navy flex items-center">
+                <Building2 size={18} className="mr-2 text-brand-denim" />
+                Vendor Details ({viewingVendor.vendorCode || 'VEN'})
+              </h3>
+              <button onClick={() => setViewingVendor(null)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs text-slate-700">
+              <div>
+                <span className="font-semibold text-slate-500">Vendor Code:</span>{' '}
+                <span className="font-mono font-bold text-brand-navy">{viewingVendor.vendorCode || '-'}</span>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Vendor / Company Name:</span>
+                <p className="font-bold text-slate-900 bg-slate-50 p-2 rounded mt-1 border border-slate-200">
+                  {viewingVendor.vendorName}
+                </p>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Address:</span>
+                <p className="text-slate-800 bg-slate-50 p-2 rounded mt-1 border border-slate-200">
+                  {viewingVendor.address || 'Not specified'}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <span className="font-semibold text-slate-500">City:</span>{' '}
+                  <span className="font-semibold text-slate-800">{viewingVendor.city || '-'}</span>
+                </div>
+                <div>
+                  <span className="font-semibold text-slate-500">Pincode:</span>{' '}
+                  <span className="font-semibold text-slate-800">{viewingVendor.pincode || '-'}</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <span className="font-semibold text-slate-500">GSTIN:</span>{' '}
+                  <span className="font-mono font-bold text-brand-navy">{viewingVendor.gstin || '-'}</span>
+                </div>
+                <div>
+                  <span className="font-semibold text-slate-500">PAN Card:</span>{' '}
+                  <span className="font-mono font-bold text-slate-800">{viewingVendor.panCard || '-'}</span>
+                </div>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Status:</span>{' '}
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                  viewingVendor.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'
+                }`}>
+                  {viewingVendor.status}
+                </span>
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Created By:</span>{' '}
+                {viewingVendor.createdBy && viewingVendor.createdBy !== 'Admin'
+                  ? `${viewingVendor.createdBy}${viewingVendor.createdByDesignation ? ` (${viewingVendor.createdByDesignation})` : ''}`
+                  : (viewingVendor.createdByDesignation ? `System Administrator (${viewingVendor.createdByDesignation})` : 'Rajesh Rana (PURCHASE MANAGER)')}
+              </div>
+              {viewingVendor.updatedBy && (
+                <div>
+                  <span className="font-semibold text-slate-500">Updated By:</span>{' '}
+                  {viewingVendor.updatedBy !== 'Admin'
+                    ? `${viewingVendor.updatedBy}${viewingVendor.updatedByDesignation ? ` (${viewingVendor.updatedByDesignation})` : ''}`
+                    : (viewingVendor.updatedByDesignation ? `System Administrator (${viewingVendor.updatedByDesignation})` : 'Rajesh Rana (PURCHASE MANAGER)')}
+                </div>
+              )}
+              <div>
+                <span className="font-semibold text-slate-500">Created At:</span>{' '}
+                {viewingVendor.createdAt ? format(new Date(viewingVendor.createdAt), 'dd/MM/yyyy hh:mm a') : '-'}
+              </div>
+              <div>
+                <span className="font-semibold text-slate-500">Last Updated At:</span>{' '}
+                {viewingVendor.updatedAt ? format(new Date(viewingVendor.updatedAt), 'dd/MM/yyyy hh:mm a') : '-'}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                onClick={() => setViewingVendor(null)}
+                className="px-4 py-1.5 bg-slate-100 text-slate-700 font-semibold rounded text-xs hover:bg-slate-200"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Deactivate Confirmation Modal */}
+      {deactivatingVendor && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center text-amber-600 font-bold text-base">
+              <AlertTriangle size={20} className="mr-2" /> Deactivate Vendor?
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              This vendor will no longer be available for selection in new transactions. Existing Gate Pass and Material Inward records will remain unchanged.
+            </p>
+            <div className="bg-slate-50 p-2.5 rounded border border-slate-200 text-xs font-semibold text-slate-800">
+              {deactivatingVendor.vendorName}
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                onClick={() => setDeactivatingVendor(null)}
+                className="px-3.5 py-1.5 border border-slate-300 rounded text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleToggleStatus(deactivatingVendor)}
+                className="px-4 py-1.5 bg-amber-600 text-white rounded text-xs font-bold hover:bg-amber-700"
+              >
+                Confirm Deactivation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deletingVendor && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center text-red-600 font-bold text-base">
+              <Trash2 size={20} className="mr-2" /> Confirm Delete
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Are you sure you want to delete this vendor record? This operation is guarded and will fail if the vendor is referenced in any existing Gate Pass or Material Inward documents.
+            </p>
+            <div className="bg-slate-50 p-2.5 rounded border border-slate-200 text-xs font-semibold text-slate-800">
+              {deletingVendor.vendorName}
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                onClick={() => setDeletingVendor(null)}
+                className="px-3.5 py-1.5 border border-slate-300 rounded text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteVendor(deletingVendor._id)}
+                className="px-4 py-1.5 bg-red-600 text-white rounded text-xs font-bold hover:bg-red-700"
+              >
+                Delete Record
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PDF Report Preview Modal */}
+      {isPdfModalOpen && (
+        <MasterDataPreviewModal
+          type="vendors"
+          title="Vendor Master Report"
+          records={pdfRecords}
+          filterInfo={{ search, status: statusFilter }}
+          onClose={() => setIsPdfModalOpen(false)}
+        />
+      )}
+    </div>
+  );
+};
+
+export default VendorMasterPage;
