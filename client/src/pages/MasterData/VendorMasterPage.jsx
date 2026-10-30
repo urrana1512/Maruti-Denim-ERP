@@ -241,3 +241,246 @@ const VendorMasterPage = () => {
           <button
             onClick={handleOpenAdd}
             className="flex items-center px-4 py-2 bg-brand-denim hover:bg-brand-navy text-white rounded-lg text-xs font-bold transition-colors shadow-sm"
+          >
+            <Plus size={16} className="mr-1.5" /> Add Vendor
+          </button>
+        </div>
+      </div>
+
+      {/* Toolbar Filters */}
+      <div className="bg-surface-card rounded-lg border border-border-subtle p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="relative w-full sm:w-80">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search vendor name or code..."
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="w-full pl-9 pr-4 py-2 bg-white border border-border-subtle rounded-md text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-denim"
+          />
+        </div>
+
+        <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+          <span className="text-xs font-semibold text-slate-500 flex items-center">
+            <Filter size={14} className="mr-1 text-slate-400" /> Status:
+          </span>
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-2 bg-white border border-border-subtle rounded-md text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-denim"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">Active Only</option>
+            <option value="INACTIVE">Inactive Only</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Main Data Table */}
+      <div className="bg-surface-card rounded-lg border border-border-subtle shadow-xs overflow-hidden">
+        <div className="overflow-x-auto min-h-[400px]">
+          <table className="w-full text-left border-collapse min-w-[850px]">
+            <thead>
+              <tr className="bg-slate-50 border-b border-border-subtle text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="p-3 w-14 text-center">Sr.</th>
+                <th className="p-3 w-28">Vendor Code</th>
+                <th className="p-3 min-w-[200px]">Vendor Name / Company Name</th>
+                <th className="p-3">Address / City</th>
+                <th className="p-3">GSTIN / PAN</th>
+                <th className="p-3 w-28 text-center">Status</th>
+                <th className="p-3 w-28 text-center">Created Date</th>
+                <th className="p-3 w-32 text-center">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-subtle text-sm">
+              {loading ? (
+                <tr>
+                  <td colSpan="8" className="p-8 text-center text-slate-400">
+                    <Loader2 size={24} className="animate-spin mx-auto mb-2 text-brand-denim" />
+                    Loading vendor master records...
+                  </td>
+                </tr>
+              ) : vendors.length === 0 ? (
+                <tr>
+                  <td colSpan="8" className="p-8 text-center text-slate-400">
+                    No vendor records found matching your search.
+                  </td>
+                </tr>
+              ) : (
+                vendors.map((vendor, idx) => {
+                  const srNo = (pagination.currentPage - 1) * limit + idx + 1;
+                  const locationStr = [vendor.address, vendor.city, vendor.pincode].filter(Boolean).join(', ');
+                  return (
+                    <tr key={vendor._id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="p-3 text-center text-slate-500 font-medium text-xs">{srNo}</td>
+                      <td className="p-3 font-mono text-xs font-semibold text-brand-navy">{vendor.vendorCode || '-'}</td>
+                      <td className="p-3 font-semibold text-slate-900">{vendor.vendorName}</td>
+                      <td className="p-3 text-xs text-slate-600 max-w-[220px] truncate" title={locationStr}>
+                        {locationStr || '-'}
+                      </td>
+                      <td className="p-3 text-xs font-mono">
+                        {vendor.gstin ? (
+                          <span className="block font-semibold text-slate-800">{vendor.gstin}</span>
+                        ) : null}
+                        {vendor.panCard ? (
+                          <span className="block text-[10px] text-slate-400">PAN: {vendor.panCard}</span>
+                        ) : null}
+                        {!vendor.gstin && !vendor.panCard && '-'}
+                      </td>
+                      <td className="p-3 text-center">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                          vendor.status === 'ACTIVE' 
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
+                            : 'bg-slate-100 text-slate-600 border border-slate-200'
+                        }`}>
+                          {vendor.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE'}
+                        </span>
+                      </td>
+                      <td className="p-3 text-xs text-slate-500 text-center">
+                        {vendor.createdAt ? format(new Date(vendor.createdAt), 'dd/MM/yyyy') : '-'}
+                      </td>
+                      <td className="p-3 text-center">
+                        <div className="flex items-center justify-center gap-1">
+                          <button
+                            title="View Details"
+                            onClick={() => setViewingVendor(vendor)}
+                            className="p-1.5 text-slate-400 hover:text-brand-denim hover:bg-slate-100 rounded transition-colors"
+                          >
+                            <Eye size={15} />
+                          </button>
+                          <button
+                            title="Edit Vendor"
+                            onClick={() => handleOpenEdit(vendor)}
+                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded transition-colors"
+                          >
+                            <Edit size={15} />
+                          </button>
+                          <button
+                            title={vendor.status === 'ACTIVE' ? 'Deactivate Vendor' : 'Activate Vendor'}
+                            onClick={() => {
+                              if (vendor.status === 'ACTIVE') {
+                                setDeactivatingVendor(vendor);
+                              } else {
+                                handleToggleStatus(vendor);
+                              }
+                            }}
+                            className={`p-1.5 rounded transition-colors ${
+                              vendor.status === 'ACTIVE'
+                                ? 'text-amber-500 hover:text-amber-700 hover:bg-amber-50'
+                                : 'text-emerald-500 hover:text-emerald-700 hover:bg-emerald-50'
+                            }`}
+                          >
+                            <Power size={15} />
+                          </button>
+                          <button
+                            title="Delete Vendor"
+                            onClick={() => setDeletingVendor(vendor)}
+                            className="p-1.5 text-slate-400 hover:text-danger hover:bg-red-50 rounded transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Bar */}
+        <div className="px-4 py-3 bg-slate-50 border-t border-border-subtle flex items-center justify-between text-xs text-slate-600">
+          <div>
+            Showing Page <span className="font-semibold">{pagination.currentPage}</span> of{' '}
+            <span className="font-semibold">{pagination.totalPages}</span> ({pagination.totalItems} total vendors)
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage(p => Math.max(1, p - 1))}
+              className="p-1.5 border border-slate-300 rounded hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              disabled={page >= pagination.totalPages}
+              onClick={() => setPage(p => Math.min(pagination.totalPages, p + 1))}
+              className="p-1.5 border border-slate-300 rounded hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Form Modal (Add / Edit) */}
+      {isFormModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-5">
+            <div className="flex items-center justify-between border-b pb-3 border-slate-200">
+              <h3 className="text-base font-bold text-brand-navy">
+                {editingVendor ? 'Edit Vendor Record' : 'Add New Vendor Record'}
+              </h3>
+              <button onClick={() => setIsFormModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveVendor} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Vendor / Company Name <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={formData.vendorName}
+                  onChange={(e) => setFormData({ ...formData, vendorName: e.target.value })}
+                  placeholder="e.g. PARV ELECTRONICS"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim"
+                />
+                {formErrors.vendorName && (
+                  <p className="text-danger text-xs mt-1">{formErrors.vendorName}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Address <span className="text-slate-400 font-normal">(Optional)</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  placeholder="Street, Building, Area..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    City <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.city}
+                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    placeholder="e.g. Ahmedabad"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Pincode <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.pincode}
