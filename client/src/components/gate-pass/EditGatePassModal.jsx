@@ -436,3 +436,221 @@ const EditGatePassModal = ({ gatePass, onClose, onSuccess }) => {
                     {...register('vendorAddress')}
                     className="w-full px-3 py-1.5 bg-slate-100/90 border border-slate-300 rounded-md text-xs text-slate-900 font-bold cursor-not-allowed opacity-100 focus:outline-none"
                   />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">City</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={vendorCity || ''}
+                    placeholder="No city"
+                    {...register('vendorCity')}
+                    className="w-full px-3 py-1.5 bg-slate-100/90 border border-slate-300 rounded-md text-xs text-slate-900 font-bold cursor-not-allowed opacity-100 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Pincode</label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={vendorPincode || ''}
+                    placeholder="No pincode"
+                    {...register('vendorPincode')}
+                    className="w-full px-3 py-1.5 bg-slate-100/90 border border-slate-300 rounded-md text-xs text-slate-900 font-bold cursor-not-allowed opacity-100 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">GSTIN / PAN Card</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      readOnly
+                      tabIndex={-1}
+                      value={vendorGstin || ''}
+                      placeholder="GSTIN"
+                      {...register('vendorGstin')}
+                      className="w-full px-2 py-1.5 bg-slate-100/90 border border-slate-300 rounded-md text-[11px] font-mono uppercase text-slate-900 font-bold cursor-not-allowed opacity-100 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      readOnly
+                      tabIndex={-1}
+                      value={vendorPanCard || ''}
+                      placeholder="PAN Card"
+                      {...register('vendorPanCard')}
+                      className="w-full px-2 py-1.5 bg-slate-100/90 border border-slate-300 rounded-md text-[11px] font-mono uppercase text-slate-900 font-bold cursor-not-allowed opacity-100 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Items Section */}
+          <div className="bg-white border border-border-subtle rounded-lg p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-sm font-semibold text-brand-navy">Material Items</h4>
+              <span className="text-xs text-slate-500 font-medium hidden sm:inline">Add all items being updated</span>
+            </div>
+
+            {/* --- SINGLE RESPONSIVE TABLE VIEW --- */}
+            <div className="overflow-x-auto min-h-[360px] pb-32">
+              <table className="w-full text-left border-collapse min-w-[850px]">
+                <thead>
+                  <tr className="bg-surface-bg border-y border-border-subtle">
+                    <th className="p-3 text-xs font-semibold text-slate-600 w-12 text-center">Sr.</th>
+                    <th className="p-3 text-xs font-semibold text-slate-600 min-w-[240px]">Description & Lock Status *</th>
+                    <th className="p-3 text-xs font-semibold text-slate-600 w-48 min-w-[180px]">Category *</th>
+                    <th className="p-3 text-xs font-semibold text-slate-600 w-28 min-w-[100px]">Quantity *</th>
+                    <th className="p-3 text-xs font-semibold text-slate-600 w-28 min-w-[100px]">UM</th>
+                    <th className="p-3 text-xs font-semibold text-slate-600 w-40 min-w-[140px]">Cost Centre</th>
+                    <th className="p-3 text-xs font-semibold text-slate-600 min-w-[180px]">Remarks</th>
+                    <th className="p-3 text-xs font-semibold text-slate-600 w-12 text-center">Act</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fields.map((item, index) => {
+                    const itemLock = lockState?.items?.[index];
+                    const itemIsLocked = Boolean(itemLock?.locked || isLocked);
+
+                    return (
+                      <tr key={item.id} className="border-b border-border-subtle hover:bg-slate-50/50">
+                        <td className="p-3 text-sm text-center text-slate-500 font-medium">{index + 1}</td>
+                        <td className="p-2 min-w-[240px]">
+                          <div className="space-y-1">
+                            {renderItemBadge(index)}
+                            {itemIsLocked ? (
+                              <input
+                                type="text"
+                                disabled
+                                value={watch(`items.${index}.description`)}
+                                title="Cannot edit this item because Material Inward has already been processed."
+                                className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-semibold text-slate-700 bg-slate-100 cursor-not-allowed"
+                              />
+                            ) : (
+                              <ItemDescriptionSelect
+                                value={watch(`items.${index}.description`)}
+                                onChange={(newDesc) => setValue(`items.${index}.description`, newDesc, { shouldValidate: true })}
+                                onSelectUom={(newUom) => setValue(`items.${index}.uom`, newUom, { shouldValidate: true })}
+                                error={errors.items?.[index]?.description?.message}
+                              />
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-2 w-48">
+                          <select
+                            disabled={itemIsLocked}
+                            title={itemIsLocked ? "Cannot edit item category because Material Inward has already been processed." : ""}
+                            {...register(`items.${index}.category`)}
+                            className={`w-full px-3 py-2 border border-border-subtle rounded-md text-sm ${itemIsLocked ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white focus:outline-none focus:ring-2 focus:ring-brand-denim font-medium text-slate-800'}`}
+                          >
+                            <option value="On Cost Repair (OCR)">On Cost Repair (OCR)</option>
+                            <option value="Free Of Cost Repair (FOC)">Free Of Cost Repair (FOC)</option>
+                            <option value="Sample">Sample</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </td>
+                        <td className="p-2 w-28">
+                          <input
+                            type="number"
+                            step="any"
+                            disabled={itemIsLocked}
+                            title={itemIsLocked ? "Cannot edit item quantity because Material Inward has already been processed." : ""}
+                            {...register(`items.${index}.quantity`)}
+                            className={`w-full px-3 py-2 border border-border-subtle rounded-md text-sm ${itemIsLocked ? 'bg-slate-100 text-slate-500 font-bold cursor-not-allowed' : 'bg-white focus:outline-none focus:ring-2 focus:ring-brand-denim'}`}
+                          />
+                        </td>
+                        <td className="p-2 w-28">
+                          <select
+                            disabled={itemIsLocked}
+                            title={itemIsLocked ? "Cannot edit item UOM because Material Inward has already been processed." : ""}
+                            {...register(`items.${index}.uom`)}
+                            className={`w-full px-3 py-2 border border-border-subtle rounded-md text-sm ${itemIsLocked ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white focus:outline-none focus:ring-2 focus:ring-brand-denim'}`}
+                          >
+                            <option value="Nos">Nos</option>
+                            <option value="Pcs">Pcs</option>
+                            <option value="Kg">Kg</option>
+                            <option value="Mtr">Mtr</option>
+                            <option value="Roll">Roll</option>
+                            <option value="Set">Set</option>
+                            <option value="Box">Box</option>
+                            <option value="Pair">Pair</option>
+                            <option value="Ltr">Ltr</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </td>
+                        <td className="p-2 w-40">
+                          <input
+                            type="text"
+                            disabled={itemIsLocked}
+                            title={itemIsLocked ? "Cannot edit cost centre because Material Inward has already been processed." : ""}
+                            {...register(`items.${index}.costCentre`)}
+                            placeholder="Cost Centre"
+                            className={`w-full px-3 py-2 border border-border-subtle rounded-md text-sm ${itemIsLocked ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white focus:outline-none focus:ring-2 focus:ring-brand-denim'}`}
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            {...register(`items.${index}.remarks`)}
+                            placeholder="Optional remarks"
+                            className="w-full px-3 py-2 border border-border-subtle rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-brand-denim bg-white"
+                          />
+                        </td>
+                        <td className="p-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => remove(index)}
+                            disabled={fields.length === 1 || isLocked || itemIsLocked}
+                            title={isLocked || itemIsLocked ? "Cannot delete item row because Material Inward has already been processed." : "Delete Item"}
+                            className="p-1.5 text-slate-400 hover:text-danger hover:bg-red-50 rounded disabled:opacity-40 cursor-not-allowed transition-colors"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => append({ description: '', category: 'On Cost Repair (OCR)', quantity: 1, uom: 'Nos', returnable: true, costCentre: '', remarks: '' })}
+              disabled={isLocked}
+              title={isLocked ? "Cannot add new item rows because Material Inward has already been processed." : "Add Material Item"}
+              className="mt-4 flex items-center justify-center w-full sm:w-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 text-brand-denim rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Plus size={16} className="mr-1.5" /> Add Material Item
+            </button>
+          </div>
+
+          {/* Modal Footer Actions */}
+          <div className="flex justify-end items-center gap-3 pt-3 border-t border-gray-200">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 border border-border-subtle text-slate-700 rounded-md text-sm font-medium hover:bg-slate-50"
+            >
+              {(isApproved || isCancelled) ? 'Close' : 'Cancel'}
+            </button>
+            {!(isApproved || isCancelled) && (
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="px-6 py-2 bg-brand-denim text-white rounded-md text-sm font-medium hover:bg-brand-navy disabled:opacity-70"
+              >
+                {isSubmitting ? 'Saving Changes...' : 'Save Changes'}
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export default EditGatePassModal;
