@@ -94,3 +94,99 @@ const GatePassPreviewModal = ({ gatePass, onClose }) => {
       } else {
         // Multi-page document
         let heightLeft = imgHeightMM;
+        let position = 0;
+        pdf.addImage(imgData, 'PNG', 0, position, pdfPageWidth, imgHeightMM, undefined, 'FAST');
+        heightLeft -= pdfPageHeight;
+
+        while (heightLeft > 0) {
+          position -= pdfPageHeight;
+          pdf.addPage();
+          pdf.addImage(imgData, 'PNG', 0, position, pdfPageWidth, imgHeightMM, undefined, 'FAST');
+          heightLeft -= pdfPageHeight;
+        }
+      }
+
+      const passNo = gatePass?.gatePassNumber || gatePass?.passNumber || gatePass?.passNo || 'GP';
+      pdf.save(`MarutiDenim_GatePass_${passNo}.pdf`);
+      toast.success('PDF downloaded successfully.', { id: 'pdf-toast' });
+    } catch (error) {
+      console.error('PDF Generation Error:', error);
+      toast.error(`Failed to generate PDF: ${error.message || 'Unknown error'}`, { id: 'pdf-toast' });
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-2 sm:p-6 print:bg-transparent print:p-0 overflow-y-auto">
+      <div className="bg-white w-full max-w-4xl max-h-[92vh] rounded-xl shadow-2xl flex flex-col print:rounded-none print:shadow-none min-w-0">
+        {/* Modal Header (Hidden in print) */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between px-3 sm:px-6 py-3 border-b border-gray-200 print:hidden gap-2">
+          <h3 className="text-sm sm:text-lg font-bold text-brand-navy truncate">Gate Pass Preview</h3>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              onClick={handlePrint}
+              className="flex items-center px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
+            >
+              <Printer size={15} className="mr-1 sm:mr-2" /> Print
+            </button>
+            <button
+              onClick={handleDownloadPDF}
+              className="flex items-center px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-medium text-white bg-brand-denim hover:bg-brand-navy rounded-md whitespace-nowrap"
+            >
+              <Download size={15} className="mr-1 sm:mr-2" /> Download PDF
+            </button>
+            <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 rounded-md ml-1">
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Modal Body / Scrollable Area */}
+        <div className="flex-1 overflow-auto p-2 sm:p-6 bg-slate-100 print:p-0 print:bg-white flex justify-center max-w-full">
+          {/* Document Container */}
+          <div className="bg-white shadow-sm print:shadow-none max-w-full overflow-x-auto rounded" ref={documentRef}>
+             <GatePassDocument gatePass={gatePass} />
+          </div>
+        </div>
+      </div>
+      
+      {/* Global Print Styles to isolate the document */}
+      <style>{`
+        @media print {
+          body * {
+            visibility: hidden;
+          }
+          .fixed.inset-0 {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            margin: 0;
+            padding: 0;
+          }
+          .fixed.inset-0 *, .fixed.inset-0 {
+             background: white !important;
+          }
+          .print\\:hidden {
+            display: none !important;
+          }
+          div[ref] *, div[ref] {
+             visibility: visible;
+          }
+          /* Specific targeting */
+          .bg-white.shadow-sm.print\\:shadow-none {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+          }
+          .bg-white.shadow-sm.print\\:shadow-none * {
+            visibility: visible;
+          }
+        }
+      `}</style>
+    </div>
+  );
+};
+
+export default GatePassPreviewModal;
