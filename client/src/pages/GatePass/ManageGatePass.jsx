@@ -515,3 +515,261 @@ const ManageGatePass = () => {
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                   <div className="flex items-center gap-2">
                     {isGpLocked && <Lock size={14} className="text-amber-600" />}
+                    <span className={`font-extrabold text-brand-navy text-sm ${isCancelled ? 'line-through text-slate-400' : ''}`}>
+                      {gp.gatePassNumber || gp.passNumber || gp.passNo || (gp._id ? `GP-${String(gp._id).slice(-4).toUpperCase()}` : 'GP-1001')}
+                    </span>
+                    {isCancelled ? (
+                      <span className="px-1.5 py-0.2 bg-red-100 text-red-700 rounded text-[10px] font-bold">
+                        CANCELLED
+                      </span>
+                    ) : gp.gatePassStatus === 'CLOSED' ? (
+                      <span className="px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded text-[10px] font-bold">
+                        CLOSED
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                    gp.passType === 'Returnable' ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-700'
+                  }`}>
+                    {gp.passType || 'Returnable'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <span className="text-slate-400 block font-medium">Party Name:</span>
+                    <span className="font-bold text-slate-800 truncate block">
+                      {gp.companyName || gp.partyName || gp.vendorName || gp.vendor || gp.vendorId?.name || gp.vendorId?.companyName || 'N/A'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block font-medium">Date:</span>
+                    <span className="font-semibold text-slate-700 block">{safeFormatDate(gp.date || gp.createdAt)}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block font-medium">Approval Status:</span>
+                    <span className={`font-bold inline-block px-2 py-0.5 rounded text-[10px] mt-0.5 ${
+                      isApproved ? 'bg-emerald-100 text-emerald-800' :
+                      isCancelled ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {isApproved ? 'Approved' : isCancelled ? 'Cancelled' : 'Pending'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block font-medium">Return Status:</span>
+                    <span className={`font-bold inline-block px-2 py-0.5 rounded text-[10px] mt-0.5 ${
+                      gp.returnStatus === 'FULLY_RETURNED' ? 'bg-emerald-100 text-emerald-800' :
+                      gp.returnStatus === 'PARTIALLY_RETURNED' ? 'bg-amber-100 text-amber-800' :
+                      'bg-slate-100 text-slate-700'
+                    }`}>
+                      {gp.returnStatus || 'PENDING'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
+                  {gp.passType === 'Returnable' && (
+                    <button
+                      onClick={() => setHistoryGatePass(gp)}
+                      className="flex items-center px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-brand-denim font-bold text-xs rounded"
+                    >
+                      <History size={14} className="mr-1" /> History
+                    </button>
+                  )}
+
+                  <div className="flex items-center gap-1.5 ml-auto">
+                    <button 
+                      onClick={() => setSelectedGatePass(gp)} 
+                      className="p-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded" 
+                      title="PDF Download"
+                    >
+                      <Download size={16} />
+                    </button>
+
+                    {!isApproved && !isCancelled && (
+                      <button 
+                        onClick={() => setApprovingGatePass(gp)} 
+                        className="p-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded" 
+                        title="Approve"
+                      >
+                        <CheckCircle size={16} />
+                      </button>
+                    )}
+
+                    {isApproved && !isCancelled && String(gp.passType || gp.type || '').toUpperCase() === 'RETURNABLE' && (
+                      <button 
+                        onClick={() => navigate('/material-inward', { state: { gatePassNumber: gp.gatePassNumber } })} 
+                        className="p-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded" 
+                        title="Process Material Inward"
+                      >
+                        <ArrowRightLeft size={16} />
+                      </button>
+                    )}
+
+                    <button 
+                      onClick={() => setEditingGatePass(gp)} 
+                      className="p-1.5 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded" 
+                      title="Edit / View"
+                    >
+                      <Edit size={16} />
+                    </button>
+
+                    <button 
+                      onClick={() => {
+                        setCancellingGatePass(gp);
+                        setCancelReason('');
+                      }} 
+                      disabled={isGpLocked}
+                      className="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded disabled:opacity-40" 
+                      title="Cancel Gate Pass"
+                    >
+                      <Ban size={16} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* MODAL: APPROVE GATE PASS CONFIRMATION */}
+      {approvingGatePass && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden animate-scaleIn">
+            <div className="p-6 text-center space-y-4">
+              <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
+                <CheckCircle size={32} />
+              </div>
+
+              <div>
+                <h3 className="text-lg font-bold text-brand-navy">Approve Gate Pass</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Gate Pass No: <span className="font-extrabold text-brand-denim">{approvingGatePass.gatePassNumber}</span>
+                </p>
+              </div>
+
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-3 text-left text-xs text-emerald-900 space-y-1">
+                <p className="font-semibold text-emerald-950 flex items-center">
+                  <CheckCircle size={14} className="mr-1.5 text-emerald-600" /> What happens when approved?
+                </p>
+                <ul className="list-disc list-inside text-[11px] text-emerald-800 space-y-0.5 pl-1">
+                  <li>This Gate Pass will be locked against future edits.</li>
+                  <li>The <strong>APPROVED STAMP</strong> will be displayed on all downloaded PDF documents.</li>
+                </ul>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setApprovingGatePass(null)}
+                  disabled={isProcessingAction}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmApprove}
+                  disabled={isProcessingAction}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors flex items-center"
+                >
+                  {isProcessingAction ? 'Approving...' : 'Confirm Approval'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CANCEL GATE PASS CONFIRMATION */}
+      {cancellingGatePass && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden animate-scaleIn">
+            <div className="p-6 space-y-4">
+              <div className="flex items-center space-x-3">
+                <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center flex-shrink-0">
+                  <Ban size={26} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-brand-navy">Cancel Gate Pass</h3>
+                  <p className="text-xs text-slate-500">
+                    Gate Pass No: <span className="font-extrabold text-brand-denim">{cancellingGatePass.gatePassNumber}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-rose-50/70 border border-rose-200 rounded-lg p-3 text-xs text-rose-900 space-y-1">
+                <p className="font-semibold text-rose-950 flex items-center">
+                  <AlertTriangle size={14} className="mr-1.5 text-rose-600" /> Historical Record Preserved
+                </p>
+                <p className="text-[11px] text-rose-800">
+                  This Gate Pass will not be deleted. It will remain in system records marked as <strong>CANCELLED</strong> with your reason attached for audit trail.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Reason for Cancellation <span className="text-rose-600">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Created with wrong party name / incorrect items list..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancellingGatePass(null);
+                    setCancelReason('');
+                  }}
+                  disabled={isProcessingAction}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmCancel}
+                  disabled={isProcessingAction}
+                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors flex items-center"
+                >
+                  {isProcessingAction ? 'Cancelling...' : 'Cancel Gate Pass'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedGatePass && (
+        <GatePassPreviewModal
+          gatePass={selectedGatePass}
+          onClose={() => setSelectedGatePass(null)}
+        />
+      )}
+
+      {editingGatePass && (
+        <EditGatePassModal
+          gatePass={editingGatePass}
+          onClose={() => setEditingGatePass(null)}
+          onSuccess={() => fetchGatePasses()}
+        />
+      )}
+
+      {historyGatePass && (
+        <InwardHistoryModal
+          gatePass={historyGatePass}
+          onClose={() => setHistoryGatePass(null)}
+        />
+      )}
+    </div>
+  );
+};
+
+export default ManageGatePass;
