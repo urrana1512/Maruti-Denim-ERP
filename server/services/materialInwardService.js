@@ -726,3 +726,366 @@ const getManageGroups = async (params = {}) => {
         const mGpId = String(inw.gatePassId || '').toLowerCase().trim();
         const pNum = String(gpNum).toLowerCase().trim();
         const pId = String(p._id).toLowerCase().trim();
+        return mGp === pNum || (mGpId && mGpId === pId);
+      });
+
+      const validReceipts = matchingReceipts.filter(r => String(r.status || '').toUpperCase() !== 'CANCELLED');
+
+      const itemSummaries = returnableItems.map((it, idx) => {
+        const itemId = it._id || it.id || `item_${idx + 1}`;
+        const origQty = Number(it.originalQuantity ?? it.quantity ?? 0);
+        const itDesc = String(it.description || '').trim().toLowerCase();
+        const itSn = it.serialNumber;
+
+        let receivedQty = 0;
+        const allocations = [];
+
+        validReceipts.forEach(r => {
+          if (Array.isArray(r.items)) {
+            r.items.forEach(rIt => {
+              const rOrigId = rIt.originalItemId || rIt.gatePassItemId || rIt._id || rIt.id;
+              const rDesc = String(rIt.description || '').trim().toLowerCase();
+              const rSn = rIt.serialNumber;
+
+              let isMatch = false;
+              if (itemId && rOrigId && String(itemId) === String(rOrigId)) isMatch = true;
+              else if (itDesc && rDesc && itDesc === rDesc) isMatch = true;
+              else if (itSn !== undefined && itSn !== null && rSn !== undefined && rSn !== null && Number(itSn) === Number(rSn)) isMatch = true;
+
+              if (isMatch) {
+                const recThis = Number(rIt.receivedQuantity ?? rIt.receiveQty ?? 0);
+                receivedQty += recThis;
+                allocations.push({
+                  receiptId: r._id || r.id,
+                  inwardNumber: r.inwardNumber || r.inwardNo,
+                  inwardDate: r.inwardDate || r.createdAt,
+                  challanInvoiceNumber: r.challanInvoiceNumber || '',
+                  gateEntryNumber: r.gateEntryNumber || '',
+                  receivedQuantity: recThis,
+                  rate: Number(rIt.rate || 0),
+                  taxableAmount: Number(rIt.taxableAmount || 0),
+                  gstAmount: Number(rIt.gstAmount || 0),
+                  totalAmount: Number(rIt.totalAmount || 0),
+                  status: r.status || 'Approved'
+                });
+              }
+            });
+          }
+        });
+
+        const pendingQty = Math.max(0, origQty - receivedQty);
+        let itemReturnStatus = 'PENDING';
+        if (receivedQty >= origQty && origQty > 0) itemReturnStatus = 'FULLY_RETURNED';
+        else if (receivedQty > 0) itemReturnStatus = 'PARTIALLY_RETURNED';
+
+        return {
+          _id: itemId,
+          gatePassItemId: itemId,
+          serialNumber: it.serialNumber || (idx + 1),
+          description: it.description || '',
+          category: it.category || '',
+          unit: it.uom || it.unit || 'Nos',
+          originalQuantity: origQty,
+          receivedQuantity: receivedQty,
+          pendingQuantity: pendingQty,
+          returnStatus: itemReturnStatus,
+          allocations
+        };
+      });
+
+      const totalReceivedQty = itemSummaries.reduce((acc, it) => acc + it.receivedQuantity, 0);
+      const totalPendingQty = Math.max(0, totalReturnableQty - totalReceivedQty);
+      const returnPercentage = totalReturnableQty > 0 ? Math.min(100, Math.round((totalReceivedQty / totalReturnableQty) * 100)) : 0;
+
+      let computedReturnStatus = 'NO_INWARD';
+      if (String(p.gatePassStatus || '').toUpperCase() === 'CANCELLED' || String(p.status || '').toLowerCase() === 'cancelled') {
+        computedReturnStatus = 'CANCELLED';
+      } else if (p.gatePassStatus === 'CLOSED' || (totalReceivedQty >= totalReturnableQty && totalReturnableQty > 0)) {
+        computedReturnStatus = 'FULLY_RETURNED';
+      } else if (totalReceivedQty > 0) {
+        computedReturnStatus = 'PARTIALLY_RETURNED';
+      } else if (matchingReceipts.length > 0) {
+        computedReturnStatus = 'PENDING';
+      } else {
+        computedReturnStatus = 'NO_INWARD';
+      }
+
+      const expDate = p.expectedReturnDate || p.dueDate || p.validUntil || '';
+      let isOverdue = false;
+      let daysOverdue = 0;
+      if (expDate && totalPendingQty > 0 && computedReturnStatus !== 'CANCELLED' && computedReturnStatus !== 'FULLY_RETURNED') {
+        const expTime = new Date(expDate).getTime();
+        const nowTime = Date.now();
+        if (!isNaN(expTime) && expTime < nowTime) {
+          isOverdue = true;
+          daysOverdue = Math.max(1, Math.floor((nowTime - expTime) / (1000 * 60 * 60 * 24)));
+        }
+      }
+
+      const sortedReceipts = [...matchingReceipts].sort((a, b) => new Date(b.inwardDate || b.createdAt || 0) - new Date(a.inwardDate || a.createdAt || 0));
+
+      return {
+        _id: p._id,
+        id: p._id,
+        gatePassNumber: gpNum,
+        date: p.date || p.createdAt,
+        createdAt: p.createdAt || p.date,
+        partyName: p.partyName || p.companyName || p.vendorName || 'Unknown Vendor',
+        vendorName: p.partyName || p.companyName || p.vendorName || 'Unknown Vendor',
+        passType: 'Returnable',
+        isReturnable: true,
+        purpose: p.purpose || '',
+        department: p.department || '',
+        vehicleNumber: p.vehicleNumber || p.vehicleNo || '',
+        driverName: p.driverName || '',
+        employeeName: p.employeeName || p.createdBy || p.requestedBy || 'Staff',
+        createdBy: p.createdBy || p.employeeName || 'Staff',
+        expectedReturnDate: expDate,
+        isOverdue,
+        daysOverdue,
+        approvalStatus: p.approvalStatus || 'Approved',
+        gatePassStatus: p.gatePassStatus || (computedReturnStatus === 'FULLY_RETURNED' ? 'CLOSED' : 'OPEN'),
+        returnStatus: computedReturnStatus,
+        receiptCount: matchingReceipts.length,
+        totalReturnableQty,
+        totalReceivedQty,
+        totalPendingQty,
+        returnPercentage,
+        items: itemSummaries,
+        receipts: sortedReceipts.map(r => ({
+          _id: r._id,
+          id: r._id,
+          inwardNumber: r.inwardNumber || r.inwardNo,
+          gateEntryNumber: r.gateEntryNumber || '',
+          inwardDate: r.inwardDate || r.createdAt,
+          challanInvoiceNumber: r.challanInvoiceNumber || '',
+          documentType: r.documentType || 'Challan',
+          partyName: r.partyName || r.vendorName || '',
+          status: r.status || 'Approved',
+          isApproved: String(r.status || '').toUpperCase() === 'APPROVED',
+          taxType: r.taxType || 'CGST_SGST',
+          subtotal: Number(r.subtotal) || 0,
+          taxAmount: Number(r.taxAmount || r.totalTaxAmount) || 0,
+          grandTotal: Number(r.grandTotal) || 0,
+          totalQuantity: Array.isArray(r.items) ? r.items.reduce((s, it) => s + Number(it.receivedQuantity ?? it.receiveQty ?? 0), 0) : 0,
+          itemsCount: Array.isArray(r.items) ? r.items.length : 0,
+          items: r.items || [],
+          createdBy: r.createdBy || r.receivedBy || 'Store Executive',
+          createdAt: r.createdAt || r.inwardDate,
+          remarks: r.remarks || '',
+          approvedAt: r.approvedAt,
+          approvedBy: r.approvedBy,
+          cancelledAt: r.cancelledAt,
+          cancelledBy: r.cancelledBy,
+          cancelReason: r.cancelReason
+        }))
+      };
+    });
+
+  const kpis = {
+    totalGatePasses: rawGroups.length,
+    totalReceipts: rawGroups.reduce((acc, g) => acc + g.receiptCount, 0),
+    noInwardGatePasses: rawGroups.filter(g => g.receiptCount === 0).length,
+    pendingReturnGatePasses: rawGroups.filter(g => g.returnStatus === 'PENDING' || (g.returnStatus === 'NO_INWARD' && g.totalPendingQty > 0)).length,
+    partiallyReturnedGatePasses: rawGroups.filter(g => g.returnStatus === 'PARTIALLY_RETURNED').length,
+    fullyReturnedGatePasses: rawGroups.filter(g => g.returnStatus === 'FULLY_RETURNED' || g.gatePassStatus === 'CLOSED').length,
+    totalReceivedQuantity: rawGroups.reduce((acc, g) => acc + g.totalReceivedQty, 0),
+    totalPendingQuantity: rawGroups.reduce((acc, g) => acc + g.totalPendingQty, 0),
+    overdueCount: rawGroups.filter(g => g.isOverdue).length
+  };
+
+  const { search, returnStatus, gatePassStatus, receiptStatus, hasReceipts, isOverdue, vendor, startDate, endDate, sortBy = 'latest', page = 1, limit = 10 } = params;
+  let filtered = rawGroups;
+
+  if (returnStatus && returnStatus !== 'ALL') filtered = filtered.filter(g => g.returnStatus === returnStatus.toUpperCase());
+  if (gatePassStatus && gatePassStatus !== 'ALL') filtered = filtered.filter(g => String(g.gatePassStatus).toUpperCase() === gatePassStatus.toUpperCase());
+  if (hasReceipts === 'yes' || hasReceipts === 'true') filtered = filtered.filter(g => g.receiptCount > 0);
+  else if (hasReceipts === 'no' || hasReceipts === 'false') filtered = filtered.filter(g => g.receiptCount === 0);
+  if (isOverdue === 'yes' || isOverdue === 'true') filtered = filtered.filter(g => g.isOverdue);
+  else if (isOverdue === 'no' || isOverdue === 'false') filtered = filtered.filter(g => !g.isOverdue);
+  if (vendor && vendor !== 'ALL') filtered = filtered.filter(g => g.partyName.toLowerCase().includes(vendor.toLowerCase().trim()));
+  if (receiptStatus && receiptStatus !== 'ALL') filtered = filtered.filter(g => g.receipts.some(r => String(r.status || '').toUpperCase() === receiptStatus.toUpperCase()));
+  if (startDate) filtered = filtered.filter(g => (g.date || g.createdAt || '').split('T')[0] >= startDate);
+  if (endDate) filtered = filtered.filter(g => (g.date || g.createdAt || '').split('T')[0] <= endDate);
+
+  if (search && search.trim()) {
+    const s = search.toLowerCase().trim();
+    filtered = filtered.filter(g => {
+      const gpNum = String(g.gatePassNumber).toLowerCase();
+      const party = String(g.partyName).toLowerCase();
+      const dept = String(g.department).toLowerCase();
+      const veh = String(g.vehicleNumber).toLowerCase();
+      const emp = String(g.employeeName).toLowerCase();
+      const hasItemMatch = g.items.some(it => String(it.description || '').toLowerCase().includes(s));
+      const hasReceiptMatch = g.receipts.some(r => {
+        const mirNo = String(r.inwardNumber).toLowerCase();
+        const gateEnt = String(r.gateEntryNumber).toLowerCase();
+        const challan = String(r.challanInvoiceNumber).toLowerCase();
+        const rem = String(r.remarks).toLowerCase();
+        const recItemMatch = Array.isArray(r.items) && r.items.some(it => String(it.description || '').toLowerCase().includes(s));
+        const matches = mirNo.includes(s) || gateEnt.includes(s) || challan.includes(s) || rem.includes(s) || recItemMatch;
+        if (matches) r.isSearchMatch = true;
+        return matches;
+      });
+      if (hasReceiptMatch) g.hasChildMatch = true;
+      return gpNum.includes(s) || party.includes(s) || dept.includes(s) || veh.includes(s) || emp.includes(s) || hasItemMatch || hasReceiptMatch;
+    });
+  }
+
+  filtered.sort((a, b) => {
+    if (sortBy === 'oldest') return new Date(a.date || a.createdAt || 0) - new Date(b.date || b.createdAt || 0);
+    if (sortBy === 'receipt_count_desc') return b.receiptCount - a.receiptCount;
+    if (sortBy === 'receipt_count_asc') return a.receiptCount - b.receiptCount;
+    if (sortBy === 'pending_qty_desc') return b.totalPendingQty - a.totalPendingQty;
+    if (sortBy === 'received_qty_desc') return b.totalReceivedQty - a.totalReceivedQty;
+    if (sortBy === 'vendor_asc') return a.partyName.localeCompare(b.partyName);
+    return new Date(b.date || b.createdAt || 0) - new Date(a.date || a.createdAt || 0);
+  });
+
+  const parsedLimit = limit === 'all' ? 10000 : parseInt(limit, 10);
+  const parsedPage = parseInt(page, 10);
+  const totalGroups = filtered.length;
+  const startIndex = (parsedPage - 1) * parsedLimit;
+  const paginatedGroups = filtered.slice(startIndex, startIndex + parsedLimit);
+
+  return {
+    groups: paginatedGroups,
+    kpis,
+    pagination: {
+      currentPage: parsedPage,
+      totalPages: Math.ceil(totalGroups / parsedLimit) || 1,
+      totalGroups,
+      limit: parsedLimit
+    }
+  };
+};
+
+const getManageReceipts = async (params = {}) => {
+  const res = await getManageGroups({ ...params, limit: 'all' });
+  let flatReceipts = [];
+  res.groups.forEach(g => {
+    g.receipts.forEach(r => {
+      flatReceipts.push({
+        ...r,
+        parentGatePass: {
+          _id: g._id,
+          gatePassNumber: g.gatePassNumber,
+          date: g.date,
+          partyName: g.partyName,
+          department: g.department,
+          vehicleNumber: g.vehicleNumber,
+          expectedReturnDate: g.expectedReturnDate,
+          gatePassStatus: g.gatePassStatus,
+          returnStatus: g.returnStatus
+        }
+      });
+    });
+  });
+
+  const parsedPage = parseInt(params.page || '1', 10);
+  const parsedLimit = params.limit === 'all' ? 10000 : parseInt(params.limit || '10', 10);
+  const totalItems = flatReceipts.length;
+  const startIndex = (parsedPage - 1) * parsedLimit;
+  const paginated = flatReceipts.slice(startIndex, startIndex + parsedLimit);
+
+  return {
+    receipts: paginated,
+    pagination: {
+      currentPage: parsedPage,
+      totalPages: Math.ceil(totalItems / parsedLimit) || 1,
+      totalItems,
+      limit: parsedLimit
+    }
+  };
+};
+
+const getManageHistory = async (gatePassId) => {
+  const res = await getManageGroups({ limit: 'all' });
+  const group = res.groups.find(g => String(g._id) === String(gatePassId) || String(g.gatePassNumber).toLowerCase() === String(gatePassId).toLowerCase().trim());
+  if (!group) throw new Error('Gate Pass not found.');
+
+  const timeline = [];
+  timeline.push({
+    id: 'gp-created',
+    type: 'GATE_PASS_CREATED',
+    title: `Gate Pass Created (${group.gatePassNumber})`,
+    description: `Issued to ${group.partyName} by ${group.createdBy}`,
+    user: group.createdBy,
+    timestamp: group.createdAt || group.date,
+    badgeColor: 'blue'
+  });
+
+  if (group.approvalStatus === 'Approved') {
+    timeline.push({
+      id: 'gp-approved',
+      type: 'GATE_PASS_APPROVED',
+      title: `Gate Pass Approved`,
+      description: `Approved by Store Manager`,
+      user: 'Store Manager',
+      timestamp: group.date,
+      badgeColor: 'emerald'
+    });
+  }
+
+  group.receipts.forEach((r, idx) => {
+    timeline.push({
+      id: `inw-created-${r._id}`,
+      type: 'INWARD_CREATED',
+      title: `Material Inward Logged (${r.inwardNumber})`,
+      description: `Received ${r.totalQuantity} units across ${r.itemsCount} items. Gate Entry: ${r.gateEntryNumber || 'N/A'}, Challan: ${r.challanInvoiceNumber || 'N/A'}. Total: ₹${(r.grandTotal || 0).toLocaleString('en-IN')}`,
+      user: r.createdBy || 'Store Executive',
+      timestamp: r.createdAt || r.inwardDate,
+      badgeColor: 'indigo',
+      receipt: r
+    });
+
+    if (String(r.status || '').toUpperCase() === 'APPROVED') {
+      timeline.push({
+        id: `inw-approved-${r._id}`,
+        type: 'INWARD_APPROVED',
+        title: `Material Inward Approved & Audit Locked (${r.inwardNumber})`,
+        description: `Verified and locked by ${r.approvedBy || 'Store Manager'}`,
+        user: r.approvedBy || 'Store Manager',
+        timestamp: r.approvedAt || r.createdAt,
+        badgeColor: 'emerald',
+        receipt: r
+      });
+    }
+
+    if (String(r.status || '').toUpperCase() === 'CANCELLED') {
+      timeline.push({
+        id: `inw-cancelled-${r._id}`,
+        type: 'INWARD_CANCELLED',
+        title: `Material Inward Cancelled (${r.inwardNumber})`,
+        description: `Cancelled by ${r.cancelledBy || 'Manager'}. Reason: ${r.cancelReason || 'Not specified'}`,
+        user: r.cancelledBy || 'Manager',
+        timestamp: r.cancelledAt || r.createdAt,
+        badgeColor: 'rose',
+        receipt: r
+      });
+    }
+  });
+
+  timeline.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+
+  return {
+    gatePass: group,
+    receiptsCount: group.receiptCount,
+    timeline
+  };
+};
+
+module.exports = {
+  fetchGatePassForInward,
+  createMaterialInward,
+  getMaterialInwardById,
+  getInwardHistory,
+  getConsolidatedInwardByGatePass,
+  approveMaterialInward,
+  updateMaterialInward,
+  cancelMaterialInward,
+  getInwardReceipts,
+  getManageGroups,
+  getManageReceipts,
+  getManageHistory
+};
