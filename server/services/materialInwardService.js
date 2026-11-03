@@ -362,3 +362,367 @@ const getConsolidatedInwardByGatePass = async (gatePassIdentifier) => {
   let gatePass = null;
   const gatePassService = require('./gatePassService');
   gatePass = await gatePassService.getGatePassById(gatePassIdentifier);
+
+  const gatePassNum = gatePass ? gatePass.gatePassNumber : gatePassIdentifier;
+  const history = await getInwardHistory(gatePassNum);
+
+  if (!history || history.length === 0) {
+    if (gatePass) {
+      return {
+        _id: `consolidated-${gatePass.gatePassNumber}`,
+        inwardNumber: `MI-CONSOLIDATED-${gatePass.gatePassNumber}`,
+        gatePassId: gatePass._id,
+        gatePassNumber: gatePass.gatePassNumber,
+        gateEntryNumber: 'CONSOLIDATED',
+        inwardDate: gatePass.date || new Date(),
+        documentType: 'Consolidated Receipt',
+        challanInvoiceNumber: 'No Inwards Yet',
+        partyName: gatePass.companyName || gatePass.partyName,
+        items: [],
+        subtotal: 0,
+        totalCgst: 0,
+        totalSgst: 0,
+        totalIgst: 0,
+        totalGst: 0,
+        grandTotal: 0,
+        remarks: 'No material inward records logged yet.',
+        createdBy: 'Admin',
+        isConsolidated: true,
+        inwardCount: 0,
+        gatePassStatus: gatePass.gatePassStatus || gatePass.status,
+        returnStatus: gatePass.returnStatus
+      };
+    }
+    throw new Error(`No material inward records found for Gate Pass ${gatePassIdentifier}.`);
+  }
+
+  // Flatten all items across all inward history records
+  const allItems = [];
+  let subtotal = 0;
+  let totalCgst = 0;
+  let totalSgst = 0;
+  let totalIgst = 0;
+  let totalGst = 0;
+  let grandTotal = 0;
+  const remarksList = [];
+
+  let srNo = 1;
+  const sortedHistory = [...history].sort((a, b) => new Date(a.inwardDate || a.createdAt) - new Date(b.inwardDate || b.createdAt));
+
+  for (const inv of sortedHistory) {
+    if (inv.remarks) remarksList.push(`${inv.inwardNumber}: ${inv.remarks}`);
+    for (const item of (inv.items || [])) {
+      const itemTaxable = Number(item.taxableAmount) || (Number(item.receivedQuantity || 0) * Number(item.rate || 0));
+      const itemGst = Number(item.gstAmount) || 0;
+      const itemTotal = Number(item.totalAmount) || (itemTaxable + itemGst);
+
+      allItems.push({
+        ...(item.toObject ? item.toObject() : item),
+        serialNumber: srNo++,
+        inwardDate: item.inwardDate || inv.inwardDate || inv.createdAt,
+        inwardNumber: item.inwardNumber || inv.inwardNumber,
+        challanInvoiceNumber: item.challanInvoiceNumber || inv.challanInvoiceNumber,
+        gateEntryNumber: item.gateEntryNumber || inv.gateEntryNumber,
+        taxableAmount: itemTaxable,
+        gstAmount: itemGst,
+        totalAmount: itemTotal
+      });
+    }
+    subtotal += Number(inv.subtotal || 0);
+    totalCgst += Number(inv.totalCgst || 0);
+    totalSgst += Number(inv.totalSgst || 0);
+    totalIgst += Number(inv.totalIgst || 0);
+    totalGst += Number(inv.totalGst || 0);
+    grandTotal += Number(inv.grandTotal || 0);
+  }
+
+  const latestInward = sortedHistory[sortedHistory.length - 1];
+
+  return {
+    _id: `consolidated-${gatePassNum}`,
+    inwardNumber: `MI-CONSOLIDATED-${gatePassNum}`,
+    gatePassId: gatePass ? gatePass._id : latestInward.gatePassId,
+    gatePassNumber: gatePassNum,
+    gateEntryNumber: latestInward.gateEntryNumber || 'CONSOLIDATED',
+    inwardDate: latestInward.inwardDate || latestInward.createdAt,
+    documentType: 'Consolidated Receipt',
+    challanInvoiceNumber: `CONSOLIDATED (${sortedHistory.length} Inward Vouchers)`,
+    partyName: (gatePass ? gatePass.companyName || gatePass.partyName : null) || latestInward.partyName,
+    vendorAddress: (gatePass ? (gatePass.vendorAddress || gatePass.vendorId?.address) : null) || latestInward.vendorAddress || latestInward.vendorId?.address,
+    vendorCity: (gatePass ? (gatePass.vendorCity || gatePass.vendorId?.city) : null) || latestInward.vendorCity || latestInward.vendorId?.city,
+    vendorPincode: (gatePass ? (gatePass.vendorPincode || gatePass.vendorId?.pincode) : null) || latestInward.vendorPincode || latestInward.vendorId?.pincode,
+    vendorGstin: (gatePass ? (gatePass.vendorGstin || gatePass.vendorId?.gstin) : null) || latestInward.vendorGstin || latestInward.vendorId?.gstin,
+    vendorPanCard: (gatePass ? (gatePass.vendorPanCard || gatePass.vendorId?.panCard) : null) || latestInward.vendorPanCard || latestInward.vendorId?.panCard,
+    items: allItems,
+    subtotal,
+    totalCgst,
+    totalSgst,
+    totalIgst,
+    totalGst,
+    grandTotal,
+    remarks: remarksList.join(' | ') || 'Consolidated Material Inward Receipt across all returns.',
+    createdBy: latestInward.createdBy || 'Admin',
+    isConsolidated: true,
+    inwardCount: sortedHistory.length,
+    gatePassStatus: gatePass ? (gatePass.gatePassStatus || gatePass.status) : 'CLOSED',
+    returnStatus: gatePass ? gatePass.returnStatus : 'FULLY_RETURNED'
+  };
+};
+
+const approveMaterialInward = async (id, { approvedBy = 'Admin', approvedByDesignation = '' } = {}) => {
+  let inward = null;
+  if (isDbConnected()) {
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      inward = await MaterialInward.findById(id);
+    }
+    if (!inward) {
+      inward = await MaterialInward.findOne({ inwardNumber: id.trim() });
+    }
+  } else {
+    inward = mockInwards.find(mi => mi._id === id || mi.inwardNumber === id);
+  }
+
+  if (!inward) throw new Error('Material Inward receipt not found.');
+  if (inward.status === 'Approved') throw new Error('This Material Inward receipt is already approved.');
+
+  inward.status = 'Approved';
+  inward.approvedAt = new Date();
+  inward.approvedBy = approvedBy;
+  inward.approvedByDesignation = approvedByDesignation;
+
+  if (isDbConnected()) {
+    await inward.save();
+
+    const audit = new GatePassAudit({
+      gatePassId: inward.gatePassId,
+      inwardId: inward._id,
+      performedBy: approvedBy,
+      action: 'MATERIAL_INWARD_APPROVED',
+      metadata: {
+        inwardNumber: inward.inwardNumber,
+        grandTotal: inward.grandTotal
+      }
+    });
+    await audit.save();
+  }
+
+  return inward;
+};
+
+const updateMaterialInward = async (id, data) => {
+  let inward = null;
+  if (isDbConnected()) {
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      inward = await MaterialInward.findById(id);
+    }
+    if (!inward) {
+      inward = await MaterialInward.findOne({ inwardNumber: id.trim() });
+    }
+  } else {
+    inward = mockInwards.find(mi => mi._id === id || mi.inwardNumber === id);
+  }
+
+  if (!inward) throw new Error('Material Inward receipt not found.');
+  if (inward.status === 'Approved') throw new Error('Approved Material Inward receipts cannot be edited.');
+
+  let gatePass = null;
+  if (isDbConnected()) {
+    gatePass = await GatePass.findById(inward.gatePassId);
+  } else {
+    const gatePassService = require('./gatePassService');
+    gatePass = await gatePassService.getGatePassById(inward.gatePassId);
+  }
+
+  if (!gatePass) throw new Error('Associated Gate Pass not found.');
+
+  if (data.updatedBy) inward.updatedBy = data.updatedBy;
+  if (data.updatedByDesignation) inward.updatedByDesignation = data.updatedByDesignation;
+  if (data.gateEntryNumber) inward.gateEntryNumber = data.gateEntryNumber.trim();
+  if (data.inwardDate) inward.inwardDate = combineDateWithCurrentTime(data.inwardDate);
+  if (data.challanInvoiceNumber) inward.challanInvoiceNumber = data.challanInvoiceNumber.trim();
+  if (data.documentType) inward.documentType = data.documentType;
+  if (typeof data.remarks === 'string') inward.remarks = data.remarks;
+
+  if (Array.isArray(data.items) && data.items.length > 0) {
+    for (const oldItem of inward.items) {
+      const gpItem = (gatePass.items || []).find(it => it._id?.toString() === oldItem.gatePassItemId?.toString() || it.serialNumber === oldItem.serialNumber);
+      if (gpItem) {
+        gpItem.receivedQuantity = Math.max(0, (gpItem.receivedQuantity || 0) - (oldItem.receivedQuantity || 0));
+        gpItem.itemReturnStatus = calculateItemReturnStatus(gpItem.quantity || 0, gpItem.receivedQuantity);
+      }
+    }
+
+    const updatedInwardItems = [];
+    for (const inputItem of data.items) {
+      const receiveQty = Number(inputItem.receivedQuantity) || 0;
+      if (receiveQty <= 0) continue;
+
+      const gpItem = (gatePass.items || []).find(it => it._id?.toString() === inputItem.gatePassItemId?.toString() || it.serialNumber === inputItem.serialNumber);
+      if (!gpItem) continue;
+
+      const origQty = Number(gpItem.quantity) || 0;
+      const currentPrevReceived = Number(gpItem.receivedQuantity) || 0;
+      const pendingAvailable = Math.max(0, origQty - currentPrevReceived);
+
+      if (receiveQty > pendingAvailable) {
+        throw new Error(`Receive quantity (${receiveQty}) exceeds available pending quantity (${pendingAvailable}) for item "${gpItem.description}".`);
+      }
+
+      const catStr = String(gpItem.category || inputItem.category || '');
+      const isOnCost = catStr.includes('On Cost Repair') || catStr.includes('OCR');
+      const effectiveRate = isOnCost ? (Number(inputItem.rate) || 0) : 0;
+
+      const gstCalc = calculateLineItemGST({
+        receivedQuantity: receiveQty,
+        rate: effectiveRate,
+        gstType: inputItem.gstType || data.taxType || 'CGST_SGST',
+        gstPercentage: inputItem.gstPercentage || 18
+      });
+
+      updatedInwardItems.push({
+        gatePassItemId: gpItem._id,
+        serialNumber: gpItem.serialNumber,
+        description: gpItem.description,
+        category: gpItem.category || inputItem.category || oldItem?.category || '',
+        originalQuantity: origQty,
+        previouslyReceivedQuantity: currentPrevReceived,
+        pendingQuantityBefore: pendingAvailable,
+        receivedQuantity: receiveQty,
+        unit: gpItem.uom || inputItem.unit || 'Nos',
+        rate: effectiveRate,
+        taxableAmount: gstCalc.taxableAmount,
+        gstType: gstCalc.gstType,
+        gstPercentage: gstCalc.gstPercentage,
+        cgstPercentage: gstCalc.cgstPercentage,
+        sgstPercentage: gstCalc.sgstPercentage,
+        igstPercentage: gstCalc.igstPercentage,
+        cgstAmount: gstCalc.cgstAmount,
+        sgstAmount: gstCalc.sgstAmount,
+        igstAmount: gstCalc.igstAmount,
+        gstAmount: gstCalc.gstAmount,
+        totalAmount: gstCalc.totalAmount,
+        inwardDate: inward.inwardDate,
+        inwardNumber: inward.inwardNumber,
+        challanInvoiceNumber: inward.challanInvoiceNumber,
+        gateEntryNumber: inward.gateEntryNumber,
+        remarks: inputItem.remarks || ''
+      });
+
+      gpItem.receivedQuantity = currentPrevReceived + receiveQty;
+      gpItem.itemReturnStatus = calculateItemReturnStatus(origQty, gpItem.receivedQuantity);
+    }
+
+    if (updatedInwardItems.length > 0) {
+      inward.items = updatedInwardItems;
+      const docTotals = calculateDocumentTotals(updatedInwardItems);
+      inward.subtotal = docTotals.subtotal;
+      inward.totalCgst = docTotals.totalCgst;
+      inward.totalSgst = docTotals.totalSgst;
+      inward.totalIgst = docTotals.totalIgst;
+      inward.totalGst = docTotals.totalGst;
+      inward.grandTotal = docTotals.grandTotal;
+    }
+  }
+
+  const statusDerivation = calculateGatePassReturnStatus(gatePass.items);
+  gatePass.returnStatus = statusDerivation.returnStatus;
+  gatePass.gatePassStatus = statusDerivation.gatePassStatus;
+  if (statusDerivation.gatePassStatus === 'CLOSED') {
+    gatePass.status = 'closed';
+  }
+
+  if (isDbConnected()) {
+    await inward.save();
+    await gatePass.save();
+
+    const audit = new GatePassAudit({
+      gatePassId: gatePass._id,
+      inwardId: inward._id,
+      performedBy: 'Admin',
+      action: 'MATERIAL_INWARD_UPDATED',
+      metadata: {
+        inwardNumber: inward.inwardNumber,
+        grandTotal: inward.grandTotal
+      }
+    });
+    await audit.save();
+  }
+
+  return inward;
+};
+
+const getInwardReceipts = async (params = {}) => {
+  const { search } = params;
+  if (isDbConnected()) {
+    let query = {};
+    if (search && typeof search === 'string' && search.trim()) {
+      const safeStr = search.trim();
+      query = {
+        $or: [
+          { inwardNumber: { $regex: safeStr, $options: 'i' } },
+          { gatePassNumber: { $regex: safeStr, $options: 'i' } },
+          { partyName: { $regex: safeStr, $options: 'i' } },
+          { challanInvoiceNumber: { $regex: safeStr, $options: 'i' } },
+          { gateEntryNumber: { $regex: safeStr, $options: 'i' } }
+        ]
+      };
+    }
+    return await MaterialInward.find(query).sort({ inwardDate: -1, createdAt: -1 }).lean();
+  }
+  return mockInwards;
+};
+
+const cancelMaterialInward = async (id, { cancelledBy = 'Store Manager', reason = '' }) => {
+  let inward = null;
+  if (isDbConnected()) {
+    inward = await MaterialInward.findById(id);
+    if (!inward) inward = await MaterialInward.findOne({ inwardNumber: id });
+    if (!inward) throw new Error('Material Inward receipt not found.');
+    inward.status = 'Cancelled';
+    inward.cancelledAt = new Date();
+    inward.cancelledBy = cancelledBy;
+    inward.cancelReason = reason;
+    await inward.save();
+  } else {
+    inward = mockInwards.find(i => String(i._id) === String(id) || i.inwardNumber === id);
+    if (!inward) throw new Error('Material Inward receipt not found.');
+    inward.status = 'Cancelled';
+    inward.cancelledAt = new Date();
+    inward.cancelledBy = cancelledBy;
+    inward.cancelReason = reason;
+  }
+  return inward;
+};
+
+const getManageGroups = async (params = {}) => {
+  const gatePassService = require('./gatePassService');
+  let passes = [];
+  if (isDbConnected()) {
+    passes = await GatePass.find({}).lean();
+  } else {
+    passes = await gatePassService.getGatePasses();
+  }
+
+  let allInwards = [];
+  if (isDbConnected()) {
+    allInwards = await MaterialInward.find({}).lean();
+  } else {
+    allInwards = mockInwards;
+  }
+
+  const rawGroups = passes
+    .filter(p => {
+      const type = String(p.passType || p.type || 'Returnable');
+      return type.toLowerCase() === 'returnable';
+    })
+    .map(p => {
+      const gpNum = p.gatePassNumber || p.passNumber || p.passNo || p._id;
+      const rawItems = Array.isArray(p.items) ? p.items : [];
+      const returnableItems = rawItems.filter(it => it.returnable !== false);
+      const totalReturnableQty = returnableItems.reduce((acc, it) => acc + (Number(it.originalQuantity ?? it.quantity ?? 0)), 0);
+
+      const matchingReceipts = allInwards.filter(inw => {
+        const mGp = String(inw.gatePassNumber || inw.gatePassNo || '').toLowerCase().trim();
+        const mGpId = String(inw.gatePassId || '').toLowerCase().trim();
+        const pNum = String(gpNum).toLowerCase().trim();
+        const pId = String(p._id).toLowerCase().trim();
