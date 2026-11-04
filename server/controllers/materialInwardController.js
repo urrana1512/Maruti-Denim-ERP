@@ -64,6 +64,49 @@ exports.approveMaterialInward = async (req, res) => {
   }
 };
 
+exports.cancelMaterialInward = async (req, res) => {
+  try {
+    const { reason } = req.body;
+    if (!reason || !reason.trim()) {
+      return res.status(400).json({ success: false, message: 'Cancellation reason is required.' });
+    }
+    const inward = await materialInwardService.cancelMaterialInward(req.params.id, {
+      cancelledBy: req.body.cancelledBy || (req.user ? (req.user.name || req.user.username) : 'Store Manager'),
+      reason: reason.trim()
+    });
+    res.status(200).json({ success: true, message: `Material Inward ${inward.inwardNumber} cancelled successfully.`, data: inward });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+exports.getManageGroups = async (req, res) => {
+  try {
+    const data = await materialInwardService.getManageGroups(req.query);
+    res.status(200).json({ success: true, message: 'Fetched manage groups', data });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.getManageReceipts = async (req, res) => {
+  try {
+    const data = await materialInwardService.getManageReceipts(req.query);
+    res.status(200).json({ success: true, message: 'Fetched manage receipts', data });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.getManageHistory = async (req, res) => {
+  try {
+    const data = await materialInwardService.getManageHistory(req.params.gatePassId);
+    res.status(200).json({ success: true, message: 'Fetched manage history', data });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 exports.updateMaterialInward = async (req, res) => {
   try {
     const payload = {
