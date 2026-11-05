@@ -59,8 +59,7 @@ const ReturnableItemsTable = ({ items = [], onItemChange, taxType = 'CGST_SGST' 
               const isOverLimit = receiveQty > pending && !isCompleted;
 
               const categoryStr = String(item.category || '');
-              const isOnCostRepair = categoryStr.includes('On Cost Repair') || categoryStr.includes('OCR');
-              const effectiveRate = isOnCostRepair ? (item.rate || 0) : 0;
+              const effectiveRate = Number(item.rate) || 0;
 
               const gstCalc = calculateLineItemGST({
                 receivedQuantity: receiveQty,
@@ -103,107 +102,3 @@ const ReturnableItemsTable = ({ items = [], onItemChange, taxType = 'CGST_SGST' 
                   {/* Pending Qty */}
                   <td className="p-2.5 text-center">
                     {isCompleted ? (
-                      <span className="inline-flex items-center px-2 py-0.5 text-xs font-extrabold rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm">
-                        0 (Done)
-                      </span>
-                    ) : (
-                      <span className="font-bold text-brand-denim text-sm">{pending}</span>
-                    )}
-                  </td>
-
-                  <td className="p-2.5 text-center text-slate-600">{item.uom || item.unit || 'Nos'}</td>
-                  
-                  {/* Receive Qty Input */}
-                  <td className="p-2">
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      max={pending}
-                      disabled={isCompleted}
-                      value={isCompleted ? 0 : (receiveQty === 0 ? '' : receiveQty)}
-                      onChange={(e) => {
-                        if (isCompleted) return;
-                        const val = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value));
-                        onItemChange(index, 'receiveQty', val);
-                      }}
-                      placeholder={isCompleted ? 'Done' : '0'}
-                      className={`w-full px-2.5 py-1.5 border rounded-md font-bold text-center text-sm focus:outline-none focus:ring-2 ${
-                        isCompleted
-                          ? 'border-emerald-300 bg-emerald-100/60 text-emerald-800 font-bold cursor-not-allowed'
-                          : isOverLimit 
-                            ? 'border-red-400 bg-red-50 text-red-700 focus:ring-red-400' 
-                            : 'border-border-subtle bg-white text-slate-800 focus:ring-brand-denim'
-                      }`}
-                    />
-                    {isCompleted ? (
-                      <span className="text-[10px] text-emerald-700 font-bold block mt-0.5 text-center">
-                        ✓ All Received
-                      </span>
-                    ) : isOverLimit ? (
-                      <span className="text-[10px] text-red-600 font-medium block mt-0.5 text-center flex items-center justify-center">
-                        <AlertCircle size={10} className="mr-0.5" /> Max {pending}
-                      </span>
-                    ) : null}
-                  </td>
-
-                  {/* Rate Input */}
-                  <td className="p-2">
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      disabled={!isOnCostRepair || isCompleted}
-                      value={!isOnCostRepair ? '0.00' : (item.rate === 0 || !item.rate ? '' : item.rate)}
-                      onChange={(e) => {
-                        if (!isOnCostRepair || isCompleted) return;
-                        const val = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value));
-                        onItemChange(index, 'rate', val);
-                      }}
-                      placeholder="0.00"
-                      className={`w-full px-2.5 py-1.5 border rounded-md text-xs font-semibold focus:outline-none focus:ring-2 ${
-                        isCompleted || !isOnCostRepair 
-                          ? 'border-border-subtle bg-slate-100 text-slate-400 cursor-not-allowed' 
-                          : 'border-border-subtle bg-white text-slate-800 focus:ring-brand-denim'
-                      }`}
-                    />
-                  </td>
-
-                  {/* GST % Dropdown */}
-                  <td className="p-2">
-                    <select
-                      disabled={isCompleted}
-                      value={item.gstPercentage ?? 18}
-                      onChange={(e) => onItemChange(index, 'gstPercentage', Number(e.target.value))}
-                      className={`w-full px-2 py-1.5 border rounded-md text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-brand-denim ${
-                        isCompleted ? 'border-border-subtle bg-slate-100 text-slate-400 cursor-not-allowed' : 'border-border-subtle bg-white text-slate-800'
-                      }`}
-                    >
-                      <option value={0}>0 %</option>
-                      <option value={5}>5 %</option>
-                      <option value={12}>12 %</option>
-                      <option value={18}>18 %</option>
-                      <option value={28}>28 %</option>
-                    </select>
-                  </td>
-
-                  {/* Taxable Amount */}
-                  <td className="p-2.5 text-right font-medium text-slate-700">
-                    {formatINR(gstCalc.taxableAmount)}
-                  </td>
-
-                  {/* Total Amount */}
-                  <td className="p-2.5 text-right font-bold text-brand-navy">
-                    {formatINR(gstCalc.totalAmount)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-};
-
-export default ReturnableItemsTable;
