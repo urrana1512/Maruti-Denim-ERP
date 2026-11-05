@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, CheckCircle2, AlertTriangle, Lock } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle, Lock, ShieldCheck, FileCheck, Layers } from 'lucide-react';
 import { toast } from 'sonner';
 import { approveMaterialInward } from '../../services/materialInwardService';
 import { formatINR } from '../../utils/gstCalculator';
@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext';
 const ApproveInwardConfirmModal = ({ inward, onClose, onSuccess }) => {
   const { user } = useAuth();
   const [submitting, setSubmitting] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
 
   const handleConfirmApprove = async () => {
     if (!inward?._id && !inward?.inwardNumber) return;
@@ -19,109 +20,110 @@ const ApproveInwardConfirmModal = ({ inward, onClose, onSuccess }) => {
         approvedByDesignation: user?.designation || user?.roleName || ''
       });
       if (res.success || res.data) {
-        toast.success(`Material Inward ${inward.inwardNumber} approved successfully! Editing is now locked.`);
-        if (onSuccess) onSuccess(res.data || res);
-        onClose();
+        setIsSuccess(true);
+        toast.success(`Material Inward ${inward.inwardNumber} approved successfully! Edit functionality is now locked.`);
+        setTimeout(() => {
+          if (onSuccess) onSuccess(res.data || res);
+          onClose();
+        }, 700);
       }
     } catch (err) {
       console.error('Approval Error:', err);
       toast.error(err.response?.data?.message || err.message || 'Failed to approve Material Inward.');
-    } finally {
       setSubmitting(false);
     }
   };
 
+  const items = Array.isArray(inward.items) ? inward.items : [];
+  const totalQty = items.reduce((acc, it) => acc + (Number(it.receivedQuantity ?? it.receiveQty ?? 0)), 0);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 overflow-y-auto" onClick={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}>
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-scaleIn">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-amber-50/60">
-          <div className="flex items-center gap-2.5 text-amber-900 font-bold text-base">
-            <div className="p-2 bg-amber-100 text-amber-800 rounded-lg">
-              <CheckCircle2 size={20} />
+    <div 
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto animate-fadeIn" 
+      onClick={(e) => {
+        if (!submitting && !isSuccess && e.target === e.currentTarget) onClose();
+      }}
+    >
+      <style>{`
+        @keyframes scaleInPop {
+          0% {
+            opacity: 0;
+            transform: scale(0.92) translateY(14px);
+          }
+          100% {
+            opacity: 1;
+            transform: scale(1) translateY(0);
+          }
+        }
+        @keyframes pulseGlow {
+          0%, 100% {
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4);
+          }
+          50% {
+            box-shadow: 0 0 0 14px rgba(16, 185, 129, 0);
+          }
+        }
+        .animate-modal-pop {
+          animation: scaleInPop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        .animate-pulse-glow {
+          animation: pulseGlow 2s infinite;
+        }
+      `}</style>
+
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-lg overflow-hidden animate-modal-pop relative">
+        {/* Subtle Top Accent Gradient Line */}
+        <div className="h-1.5 w-full bg-gradient-to-r from-emerald-500 via-teal-500 to-brand-denim" />
+
+        {isSuccess ? (
+          /* Animated Success View */
+          <div className="p-8 sm:p-10 text-center space-y-4">
+            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-inner animate-bounce">
+              <CheckCircle2 size={36} />
             </div>
-            Confirm Material Inward Approval
+            <h3 className="text-xl font-extrabold text-slate-900">
+              Approved & Locked!
+            </h3>
+            <p className="text-xs text-slate-500 max-w-xs mx-auto">
+              Receipt <strong className="text-slate-800">{inward.inwardNumber}</strong> is now verified. Edit functionality has been permanently disabled.
+            </p>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="p-5 space-y-4 text-sm text-slate-700">
-          <div className="bg-amber-50/80 border border-amber-200 rounded-lg p-3.5 flex items-start gap-3">
-            <AlertTriangle className="text-amber-600 flex-shrink-0 mt-0.5" size={18} />
-            <div className="text-xs text-amber-900 space-y-1">
-              <p className="font-bold">Post-Approval Locking Rule</p>
-              <p className="text-amber-800">
-                Once you approve this receipt, its details (gate entry number, received quantities, tax amounts, and date) will be permanently locked and <strong>cannot be edited</strong>.
-              </p>
+        ) : (
+          <>
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
+              <div className="flex items-center gap-3">
+                <div className="relative">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shadow-sm animate-pulse-glow">
+                    <ShieldCheck size={22} />
+                  </div>
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 leading-tight">
+                    Confirm Material Inward Approval
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    Store Verification & Permanent Record Locking
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={submitting}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/60 transition-colors"
+              >
+                <X size={18} />
+              </button>
             </div>
-          </div>
 
-          {/* Receipt Details Card */}
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2 text-xs">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-              <span className="text-slate-500 font-medium">Receipt Reference</span>
-              <span className="font-extrabold text-brand-navy bg-white px-2 py-0.5 rounded border border-slate-200">
-                {inward.inwardNumber}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <div>
-                <span className="text-slate-400 block">Gate Entry No:</span>
-                <span className="font-bold text-slate-800">{inward.gateEntryNumber || '-'}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block">Challan / Invoice:</span>
-                <span className="font-bold text-slate-800">{inward.challanInvoiceNumber || '-'}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block">Inward Date:</span>
-                <span className="font-semibold text-slate-800">
-                  {safeFormatDate(inward.inwardDate || inward.createdAt, 'dd MMM yyyy')}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-400 block">Grand Total:</span>
-                <span className="font-extrabold text-brand-navy">{formatINR(inward.grandTotal)}</span>
-              </div>
-            </div>
-          </div>
-
-          <p className="text-xs text-slate-500 text-center font-medium">
-            Are you sure you want to approve receipt <strong className="text-slate-800">{inward.inwardNumber}</strong>?
-          </p>
-        </div>
-
-        {/* Footer Actions */}
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 text-xs font-semibold hover:bg-white transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirmApprove}
-            disabled={submitting}
-            className="flex items-center gap-1.5 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm transition-all disabled:opacity-50"
-          >
-            <Lock size={14} />
-            {submitting ? 'Approving...' : 'Confirm & Approve'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export default ApproveInwardConfirmModal;
+            {/* Modal Body */}
+            <div className="p-5 sm:p-6 space-y-4 text-xs text-slate-700 max-h-[78vh] overflow-y-auto">
+              {/* Receipt & Gate Pass Badges */}
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
+                    Inward Receipt No
+                  </span>
+                  <span className="font-extrabold text-sm text-brand-navy">
+                    {inward.inwardNumber}
