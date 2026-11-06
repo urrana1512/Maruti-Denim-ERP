@@ -127,3 +127,132 @@ const ApproveInwardConfirmModal = ({ inward, onClose, onSuccess }) => {
                   </span>
                   <span className="font-extrabold text-sm text-brand-navy">
                     {inward.inwardNumber}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
+                    Ref Gate Pass No
+                  </span>
+                  <span className="font-extrabold text-xs text-brand-denim bg-brand-denim/10 px-2.5 py-0.5 rounded border border-brand-denim/20 inline-block mt-0.5">
+                    {inward.gatePassNumber}
+                  </span>
+                </div>
+              </div>
+
+              {/* Receipt Quick Details Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className="bg-white border border-slate-200/80 rounded-lg p-2.5">
+                  <span className="text-slate-400 font-medium block text-[10px]">Gate Entry No</span>
+                  <span className="font-bold text-slate-800 truncate block">
+                    {inward.gateEntryNumber || '-'}
+                  </span>
+                </div>
+                <div className="bg-white border border-slate-200/80 rounded-lg p-2.5">
+                  <span className="text-slate-400 font-medium block text-[10px]">Challan / Inv No</span>
+                  <span className="font-bold text-slate-800 truncate block">
+                    {inward.challanInvoiceNumber || '-'}
+                  </span>
+                </div>
+                <div className="bg-white border border-slate-200/80 rounded-lg p-2.5 col-span-2 sm:col-span-1">
+                  <span className="text-slate-400 font-medium block text-[10px]">Inward Date</span>
+                  <span className="font-bold text-slate-800 block">
+                    {safeFormatDate(inward.inwardDate || inward.createdAt, 'dd MMM yyyy')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Items Summary */}
+              {items.length > 0 && (
+                <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/50 space-y-2">
+                  <div className="flex justify-between items-center text-[11px] font-bold text-slate-600">
+                    <span className="flex items-center gap-1.5">
+                      <Layers size={13} className="text-slate-500" />
+                      Returned Material Items ({items.length})
+                    </span>
+                    <span className="text-brand-denim font-extrabold">
+                      Total Qty: {totalQty}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
+                    {items.map((it, idx) => (
+                      <div key={idx} className="flex justify-between items-center bg-white p-2 rounded-lg border border-slate-200/70 text-[11px]">
+                        <span className="font-semibold text-slate-800 truncate pr-2">
+                          {it.description}
+                        </span>
+                        <span className="font-extrabold text-brand-navy whitespace-nowrap bg-slate-100 px-2 py-0.5 rounded">
+                          {it.receivedQuantity ?? it.receiveQty} {it.unit || 'Nos'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Total & Amounts */}
+              <div className="flex items-center justify-between p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-xl">
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider block">
+                    Verified Receipt Grand Total
+                  </span>
+                  <span className="text-xs text-emerald-700 font-medium">
+                    Including GST & applicable taxes
+                  </span>
+                </div>
+                <span className="text-lg font-black text-emerald-900 tracking-tight">
+                  {formatINR(inward.grandTotal)}
+                </span>
+              </div>
+
+              {/* Critical Locking Notice */}
+              <div className="bg-amber-50/90 border border-amber-300/80 rounded-xl p-3.5 flex items-start gap-3 shadow-sm">
+                <div className="p-1.5 bg-amber-100 text-amber-700 rounded-lg flex-shrink-0 mt-0.5">
+                  <Lock size={15} />
+                </div>
+                <div className="space-y-0.5 text-[11px] text-amber-900">
+                  <strong className="block font-bold text-amber-950">
+                    Audit Lock: Edit Functionality Will Be Disabled
+                  </strong>
+                  <p className="text-amber-800 leading-relaxed">
+                    Once approved, all received quantities, prices, taxes, and document numbers will be permanently locked. The <strong>Edit</strong> button will be automatically disabled to comply with store audit integrity.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Actions Footer */}
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-3 rounded-b-2xl">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={submitting}
+                className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 text-xs font-semibold hover:bg-white hover:border-slate-400 transition-all shadow-sm disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmApprove}
+                disabled={submitting}
+                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all active:scale-95 disabled:opacity-50"
+              >
+                {submitting ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Verifying & Approving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock size={13} />
+                    <span>Confirm & Approve Receipt</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default ApproveInwardConfirmModal;
