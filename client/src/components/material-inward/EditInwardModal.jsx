@@ -172,3 +172,177 @@ const EditInwardModal = ({ inward, onClose, onSuccess }) => {
               <Lock size={16} className="text-amber-700 flex-shrink-0" />
               This receipt is Approved and locked. Changes cannot be saved.
             </div>
+          )}
+
+          <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">Inward Voucher No.</label>
+              <input
+                type="text"
+                disabled
+                value={inward?.inwardNumber || ''}
+                className="w-full px-3 py-2 bg-slate-200 border border-slate-300 rounded-md font-bold text-slate-700 cursor-not-allowed"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">Gate Entry No. *</label>
+              <input
+                type="text"
+                required
+                value={gateEntryNumber}
+                onChange={(e) => setGateEntryNumber(e.target.value)}
+                placeholder="e.g. GE-102"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-brand-denim focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">Inward Date *</label>
+              <input
+                type="date"
+                required
+                value={inwardDate}
+                onChange={(e) => setInwardDate(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-brand-denim focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">Doc Type & Challan / Inv No. *</label>
+              <div className="flex gap-1.5">
+                <select
+                  value={documentType}
+                  onChange={(e) => setDocumentType(e.target.value)}
+                  className="px-2 py-2 bg-white border border-slate-300 rounded-md font-medium text-xs focus:ring-2 focus:ring-brand-denim focus:outline-none"
+                >
+                  <option value="Challan">Challan</option>
+                  <option value="Invoice">Invoice</option>
+                  <option value="Bill">Bill</option>
+                  <option value="Other">Other</option>
+                </select>
+                <input
+                  type="text"
+                  required
+                  value={challanInvoiceNumber}
+                  onChange={(e) => setChallanInvoiceNumber(e.target.value)}
+                  placeholder="Doc No."
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-brand-denim focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Items Section */}
+          <div className="border border-slate-200 rounded-lg p-4 bg-white space-y-3">
+            <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">Returned Items in this Inward</h4>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[650px]">
+                <thead>
+                  <tr className="bg-slate-50 border-y border-slate-200 text-slate-600 font-semibold">
+                    <th className="p-2.5 text-center w-10">Sr.</th>
+                    <th className="p-2.5">Item Description</th>
+                    <th className="p-2.5 text-center w-24">Orig Qty</th>
+                    <th className="p-2.5 text-center w-24">Max Allowed</th>
+                    <th className="p-2.5 text-center w-32">Receive Qty</th>
+                    <th className="p-2.5 text-center w-24">Rate (₹)</th>
+                    <th className="p-2.5 text-center w-24">GST %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {items.map((item, idx) => {
+                    const catStr = String(item.category || '').toLowerCase();
+                    const isNonOcrCategory = catStr.includes('foc') || catStr.includes('free of cost') || catStr.includes('sample') || catStr.includes('other');
+                    const isExplicitOcr = catStr.includes('ocr') || catStr.includes('on cost');
+                    const isOnCostRepair = isExplicitOcr || (!isNonOcrCategory && (Number(item.rate) > 0 || !item.category));
+                    const displayCategory = item.category || (isOnCostRepair ? 'On Cost Repair (OCR)' : 'FOC / Sample / Other');
+
+                    return (
+                      <tr key={idx} className="hover:bg-slate-50/50">
+                        <td className="p-2.5 text-center text-slate-500 font-medium">{idx + 1}</td>
+                        <td className="p-2.5">
+                          <span className="font-bold text-slate-800 block">{item.description}</span>
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded inline-block mt-0.5 ${
+                            isOnCostRepair ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}>
+                            {displayCategory}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-center text-slate-600">{item.originalQuantity} {item.unit}</td>
+                        <td className="p-2.5 text-center font-bold text-brand-navy">{item.pendingQuantityBefore} {item.unit}</td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            max={item.pendingQuantityBefore}
+                            value={item.receivedQuantity}
+                            onChange={(e) => handleItemChange(idx, 'receivedQuantity', e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-center border border-slate-300 rounded-md font-bold text-slate-800 focus:ring-2 focus:ring-brand-denim"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={item.rate === 0 || item.rate === '' || item.rate === null || item.rate === undefined ? '' : item.rate}
+                            onChange={(e) => handleItemChange(idx, 'rate', e.target.value)}
+                            placeholder="0.00"
+                            className="w-full px-2 py-1.5 text-center border border-slate-300 bg-white text-slate-800 rounded-md text-xs font-bold focus:outline-none focus:ring-2 focus:ring-brand-denim"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={item.gstPercentage}
+                            onChange={(e) => handleItemChange(idx, 'gstPercentage', e.target.value)}
+                            className="w-full px-2 py-1.5 text-center border border-slate-300 rounded-md focus:ring-2 focus:ring-brand-denim"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Remarks</label>
+            <input
+              type="text"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder="Optional edit remarks"
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-xs focus:ring-2 focus:ring-brand-denim focus:outline-none"
+            />
+          </div>
+
+          {/* Footer Actions */}
+          <div className="flex justify-end gap-3 pt-3 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 border border-slate-300 text-slate-700 rounded-md text-xs font-semibold hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || inward?.status === 'Approved'}
+              className="flex items-center gap-1.5 px-6 py-2 bg-brand-denim text-white rounded-md text-xs font-bold hover:bg-brand-navy disabled:opacity-50"
+            >
+              <Save size={14} />
+              {submitting ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export default EditInwardModal;
