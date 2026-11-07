@@ -204,3 +204,208 @@ const InwardHistoryModal = ({ gatePass, onClose }) => {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                        <span className="bg-brand-navy text-white font-extrabold px-2.5 py-1 rounded text-xs tracking-wide">
+                          {inward.inwardNumber}
+                        </span>
+                        {isApproved ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm">
+                            <CheckCircle2 size={12} className="text-emerald-600" /> Approved
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                            <Clock size={12} className="text-amber-600" /> Pending Approval
+                          </span>
+                        )}
+                        <span className="text-xs text-slate-600 flex items-center gap-1 font-semibold">
+                          <Calendar size={13} className="text-brand-denim" />
+                          {safeFormatDate(inward.inwardDate || inward.createdAt, 'dd MMM yyyy, hh:mm a')}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* Edit Button */}
+                        {isApproved ? (
+                          <button
+                            type="button"
+                            disabled
+                            title="Approved inward receipts are locked and cannot be edited"
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold rounded-lg cursor-not-allowed opacity-60"
+                          >
+                            <Lock size={13} /> Edit (Locked)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setEditingInward(inward)}
+                            className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold rounded-lg transition-all"
+                          >
+                            <Edit2 size={13} /> Edit
+                          </button>
+                        )}
+
+                        {/* Approve Button */}
+                        {isApproved ? (
+                          <span className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-extrabold rounded-lg select-none">
+                            <CheckCircle2 size={13} className="text-emerald-600" /> Approved & Locked
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setApprovingInward(inward)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all"
+                          >
+                            <CheckCircle2 size={13} /> Approve
+                          </button>
+                        )}
+
+                      {/* Preview & Download PDF Button */}
+                      <button
+                        onClick={() => setSelectedInward(inward)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-denim hover:bg-brand-navy text-white text-xs font-bold rounded-lg shadow-sm transition-all"
+                      >
+                        <Download size={14} /> Preview & Download PDF
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div>
+                      <span className="text-slate-400 block font-medium">Gate Entry No:</span>
+                      <p className="font-bold text-slate-800">{inward.gateEntryNumber}</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block font-medium">Challan / Invoice:</span>
+                      <p className="font-semibold text-slate-700">{inward.challanInvoiceNumber} ({inward.documentType || 'Challan'})</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block font-medium">Subtotal:</span>
+                      <p className="font-semibold text-slate-700">{formatINR(inward.subtotal)}</p>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block font-medium">Grand Total:</span>
+                      <p className="font-extrabold text-brand-navy text-sm">{formatINR(inward.grandTotal)}</p>
+                    </div>
+                  </div>
+
+                  {/* Items received table */}
+                  <div className="bg-slate-50 rounded-lg p-3 border border-slate-100">
+                    <p className="text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wider">Returned Material Items in this Inward</p>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="text-slate-400 font-semibold border-b border-slate-200 pb-1 text-[11px]">
+                            <th className="pb-1">Item Description</th>
+                            <th className="pb-1 text-center">Orig Qty</th>
+                            <th className="pb-1 text-center text-brand-navy">Received</th>
+                            <th className="pb-1 text-center text-brand-denim">Remaining Pending</th>
+                            <th className="pb-1 text-right">Total (₹)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {inward.items?.map((item, idx) => {
+                            const origQty = item.originalQuantity || item.quantity || 0;
+                            const recQty = item.receivedQuantity || 0;
+                            const prevRec = item.previouslyReceivedQuantity || 0;
+                            const pendingBefore = item.pendingQuantityBefore ?? Math.max(0, origQty - prevRec);
+                            const remainingAfter = Math.max(0, pendingBefore - recQty);
+
+                            return (
+                              <tr key={idx} className="text-slate-700">
+                                <td className="py-1.5 font-medium">{item.description}</td>
+                                <td className="py-1.5 text-center text-slate-500">{origQty}</td>
+                                <td className="py-1.5 text-center font-bold text-brand-navy">
+                                  {recQty} {item.unit || 'Nos'}
+                                </td>
+                                <td className="py-1.5 text-center font-bold text-slate-600">
+                                  {remainingAfter === 0 ? (
+                                    <span className="text-emerald-600 font-extrabold flex items-center justify-center">
+                                      <CheckCircle2 size={12} className="mr-0.5" /> 0 (Completed)
+                                    </span>
+                                  ) : (
+                                    <span className="text-brand-denim font-bold">{remainingAfter}</span>
+                                  )}
+                                </td>
+                                <td className="py-1.5 text-right font-bold text-slate-800">
+                                  {formatINR(item.totalAmount)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {inward.remarks && (
+                    <p className="text-xs text-slate-500 italic bg-amber-50/50 p-2 rounded border border-amber-100">
+                      Remarks: {inward.remarks}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/50 flex justify-end rounded-b-xl">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+      {/* Embedded Voucher Preview Modal */}
+      {selectedInward && (
+        <MaterialInwardPreviewModal
+          materialInward={selectedInward}
+          onClose={() => setSelectedInward(null)}
+        />
+      )}
+
+      {/* Confirmation Modal for Approving Material Inward */}
+      {approvingInward && (
+        <ApproveInwardConfirmModal
+          inward={approvingInward}
+          onClose={() => setApprovingInward(null)}
+          onSuccess={() => {
+            setApprovingInward(null);
+            // Refresh list
+            if (gatePass) {
+              getInwardHistoryByGatePass(gatePass.gatePassNumber || gatePass._id)
+                .then(data => {
+                  const list = data.data?.history || data.history || data.data || [];
+                  setHistory(Array.isArray(list) ? list : []);
+                });
+            }
+          }}
+        />
+      )}
+
+      {/* Edit Modal for Material Inward */}
+      {editingInward && (
+        <EditInwardModal
+          inward={editingInward}
+          onClose={() => setEditingInward(null)}
+          onSuccess={() => {
+            setEditingInward(null);
+            // Refresh list
+            if (gatePass) {
+              getInwardHistoryByGatePass(gatePass.gatePassNumber || gatePass._id)
+                .then(data => {
+                  const list = data.data?.history || data.history || data.data || [];
+                  setHistory(Array.isArray(list) ? list : []);
+                });
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+export default InwardHistoryModal;
