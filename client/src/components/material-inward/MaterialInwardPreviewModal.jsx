@@ -21,29 +21,12 @@ const MaterialInwardPreviewModal = ({ materialInward, onClose }) => {
     try {
       toast.loading('Generating Material Inward PDF...', { id: 'inward-pdf-toast' });
       
-      if (materialInward?._id) {
-        // Fetch server-side Puppeteer generated PDF from Express backend
-        const response = await api.get(`/material-inward/${materialInward._id}/pdf`, {
-          responseType: 'blob'
-        });
-
-        if (response.data) {
-          const blob = new Blob([response.data], { type: 'application/pdf' });
-          const url = window.URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `MarutiDenim_MaterialInwardReceipt_${materialInward.inwardNumber || 'MI'}.pdf`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          window.URL.revokeObjectURL(url);
-          toast.success('Material Inward PDF downloaded.', { id: 'inward-pdf-toast' });
-          return;
-        }
+      const element = documentRef.current;
+      if (!element) {
+        toast.error('Document reference not ready.', { id: 'inward-pdf-toast' });
+        return;
       }
 
-      // Fallback to client rendering if ID is absent or backend timeout
-      const element = documentRef.current;
       const canvas = await safeHtml2Canvas(element, {
         scale: 2,
         useCORS: true,
@@ -75,7 +58,8 @@ const MaterialInwardPreviewModal = ({ materialInward, onClose }) => {
         pdf.addImage(imgData, 'PNG', xOffset, 0, fitWidth, pdfPageHeight);
       }
 
-      pdf.save(`MarutiDenim_MaterialInwardReceipt_${materialInward.inwardNumber || 'Voucher'}.pdf`);
+      const inNo = materialInward?.inwardNumber || materialInward?.inwardNo || 'MI';
+      pdf.save(`MarutiDenim_MaterialInwardReceipt_${inNo}.pdf`);
       toast.success('Material Inward PDF downloaded.', { id: 'inward-pdf-toast' });
     } catch (error) {
       console.error('PDF Generation Error:', error);
