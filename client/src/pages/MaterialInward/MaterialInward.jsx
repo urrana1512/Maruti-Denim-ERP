@@ -308,3 +308,313 @@ const MaterialInward = () => {
       toast.error(err.response?.data?.message || err.message || 'Failed to record Material Inward.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDownloadSinglePdf = async (inward) => {
+    try {
+      toast.loading(`Downloading PDF for ${inward.inwardNumber}...`, { id: 'single-pdf-toast' });
+      const response = await api.get(`/material-inward/${inward._id}/pdf`, { responseType: 'blob' });
+      const blob = new Blob([response.data], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `MarutiDenim_MaterialInwardReceipt_${inward.inwardNumber || 'MI'}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      toast.success(`Material Inward ${inward.inwardNumber} downloaded!`, { id: 'single-pdf-toast' });
+    } catch (err) {
+      console.error('Download PDF Error:', err);
+      toast.error('Failed to download PDF receipt.', { id: 'single-pdf-toast' });
+    }
+  };
+
+  const handleDownloadConsolidatedPdf = async (gatePass) => {
+    try {
+      toast.loading(`Downloading Master Combined Receipt for ${gatePass.gatePassNumber}...`, { id: 'cons-pdf-toast' });
+      const response = await api.get(`/material-inward/consolidated-${gatePass.gatePassNumber}/pdf`, { responseType: 'blob' });
+      const blob = new Blob([response.data], { type: 'application/pdf' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `MarutiDenim_ConsolidatedMaterialInwardReceipt_${gatePass.gatePassNumber}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      toast.success(`Master Combined Receipt for ${gatePass.gatePassNumber} downloaded!`, { id: 'cons-pdf-toast' });
+    } catch (err) {
+      console.error('Download Master PDF Error:', err);
+      toast.error('Failed to download Master Combined PDF receipt.', { id: 'cons-pdf-toast' });
+    }
+  };
+
+  const handlePreviewSingleInward = (inward) => {
+    setCreatedInwardRecord(inward);
+    setShowPreviewModal(true);
+  };
+
+  const handlePreviewConsolidated = (gatePass, historyList) => {
+    const sortedHistory = [...historyList].sort((a, b) => new Date(a.inwardDate || a.createdAt) - new Date(b.inwardDate || b.createdAt));
+    const allItems = [];
+    let subtotal = 0;
+    let totalCgst = 0;
+    let totalSgst = 0;
+    let totalIgst = 0;
+    let totalGst = 0;
+    let grandTotal = 0;
+    const remarksList = [];
+    let srNo = 1;
+
+    for (const inv of sortedHistory) {
+      if (inv.remarks) remarksList.push(`${inv.inwardNumber}: ${inv.remarks}`);
+      for (const item of (inv.items || [])) {
+        const itemTaxable = Number(item.taxableAmount) || (Number(item.receivedQuantity || 0) * Number(item.rate || 0));
+        const itemGst = Number(item.gstAmount) || 0;
+        const itemTotal = Number(item.totalAmount) || (itemTaxable + itemGst);
+
+        allItems.push({
+          ...item,
+          serialNumber: srNo++,
+          inwardDate: item.inwardDate || inv.inwardDate || inv.createdAt,
+          inwardNumber: item.inwardNumber || inv.inwardNumber,
+          challanInvoiceNumber: item.challanInvoiceNumber || inv.challanInvoiceNumber,
+          gateEntryNumber: item.gateEntryNumber || inv.gateEntryNumber,
+          taxableAmount: itemTaxable,
+          gstAmount: itemGst,
+          totalAmount: itemTotal
+        });
+      }
+      subtotal += Number(inv.subtotal || 0);
+      totalCgst += Number(inv.totalCgst || 0);
+      totalSgst += Number(inv.totalSgst || 0);
+      totalIgst += Number(inv.totalIgst || 0);
+      totalGst += Number(inv.totalGst || 0);
+      grandTotal += Number(inv.grandTotal || 0);
+    }
+
+    const latest = sortedHistory[sortedHistory.length - 1];
+
+    const consolidatedDoc = {
+      _id: `consolidated-${gatePass.gatePassNumber}`,
+      inwardNumber: `MI-CONSOLIDATED-${gatePass.gatePassNumber}`,
+      gatePassId: gatePass._id,
+      gatePassNumber: gatePass.gatePassNumber,
+      gateEntryNumber: latest ? (latest.gateEntryNumber || 'CONSOLIDATED') : 'CONSOLIDATED',
+      inwardDate: latest ? (latest.inwardDate || latest.createdAt) : new Date(),
+      documentType: 'Consolidated Receipt',
+      challanInvoiceNumber: `CONSOLIDATED (${sortedHistory.length} Vouchers)`,
+      partyName: gatePass.partyName || gatePass.companyName || (latest ? latest.partyName : ''),
+      items: allItems,
+      subtotal,
+      totalCgst,
+      totalSgst,
+      totalIgst,
+      totalGst,
+      grandTotal,
+      remarks: remarksList.join(' | ') || 'Master Consolidated Material Inward Receipt',
+      createdBy: latest ? (latest.createdBy || 'Admin') : 'Admin',
+      isConsolidated: true,
+      inwardCount: sortedHistory.length,
+      gatePassStatus: gatePass.gatePassStatus || gatePass.status,
+      returnStatus: gatePass.returnStatus
+    };
+
+    setCreatedInwardRecord(consolidatedDoc);
+    setShowPreviewModal(true);
+  };
+
+  const isGatePassCancelled = Boolean(
+    selectedGatePass &&
+    (selectedGatePass.gatePassStatus === 'CANCELLED' || selectedGatePass.status === 'cancelled')
+  );
+
+  const isGatePassUnapproved = Boolean(
+    selectedGatePass && selectedGatePass.approvalStatus === 'Pending' && !isGatePassCancelled
+  );
+
+  const isAllInwardCompleted = useMemo(() => {
+    if (!selectedGatePass) return false;
+    const returnStatus = String(selectedGatePass.returnStatus || '').toUpperCase();
+    const gpStatus = String(selectedGatePass.gatePassStatus || '').toUpperCase();
+    if (returnStatus === 'FULLY_RETURNED' || returnStatus === 'COMPLETED' || gpStatus === 'CLOSED' || selectedGatePass.isClosed === true) {
+      return true;
+    }
+    if (itemRows && itemRows.length > 0) {
+      return itemRows.every(r => (Number(r.pendingQuantity) || 0) <= 0);
+    }
+    return false;
+  }, [itemRows, selectedGatePass]);
+
+  const isGatePassClosed = Boolean(
+    selectedGatePass &&
+    (selectedGatePass.returnStatus === 'FULLY_RETURNED' || selectedGatePass.gatePassStatus === 'CLOSED' || isAllInwardCompleted) &&
+    !isGatePassCancelled
+  );
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+        <div>
+          <button
+            onClick={() => navigate('/gate-pass/manage')}
+            className="inline-flex items-center text-xs font-semibold text-slate-500 hover:text-brand-navy mb-2 transition-colors"
+          >
+            <ArrowLeft size={14} className="mr-1" /> Back to Gate Pass List
+          </button>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-brand-navy tracking-tight">
+            Material Inward Entry
+          </h1>
+          <p className="text-slate-500 text-xs sm:text-sm mt-1">
+            Record incoming materials received against Returnable Gate Passes
+          </p>
+        </div>
+      </div>
+
+      {/* Step 1: Gate Pass Search / Selection */}
+      <GatePassSearch 
+        onSearch={handleSearchGatePass}
+        onSelectDirect={handleSelectGatePass}
+        loading={loadingSearch}
+        selectedGatePass={selectedGatePass}
+      />
+
+      {/* Active Gate Pass Content */}
+      {selectedGatePass && (
+        <div className="space-y-6 animate-fadeIn">
+          {/* Step 2: Gate Pass Details Summary */}
+          <GatePassSummary 
+            gatePass={selectedGatePass}
+            onHistoryClick={() => setShowHistoryModal(true)} 
+          />
+
+          {/* Warning if Gate Pass is cancelled, unapproved, or closed */}
+          {isGatePassCancelled ? (
+            <div className="bg-rose-50 border border-rose-300 text-rose-900 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm shadow-sm">
+              <div className="flex items-center gap-3">
+                <Ban className="text-rose-600 flex-shrink-0" size={24} />
+                <div>
+                  <strong className="block font-bold text-rose-950 text-base">Gate Pass Cancelled — Inward Process Cannot Continue</strong>
+                  Gate Pass <span className="font-extrabold text-rose-900">{selectedGatePass.gatePassNumber}</span> has been cancelled, so the material inward process cannot be continued.
+                  {selectedGatePass.cancelReason && (
+                    <span className="block text-xs mt-1 text-rose-700 font-medium">
+                      Reason: <span className="font-semibold text-rose-900">{selectedGatePass.cancelReason}</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/gate-pass/manage')}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-lg whitespace-nowrap transition-colors"
+              >
+                Manage Gate Passes
+              </button>
+            </div>
+          ) : isGatePassUnapproved ? (
+            <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm shadow-sm">
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="text-amber-600 flex-shrink-0" size={24} />
+                <div>
+                  <strong className="block font-bold text-amber-950 text-base">Gate Pass Pending Approval</strong>
+                  Gate Pass <span className="font-extrabold text-brand-denim">{selectedGatePass.gatePassNumber}</span> is not approved yet. Material Inward can only be processed after the Gate Pass is approved.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/gate-pass/manage')}
+                className="px-4 py-2 bg-brand-denim text-white font-bold text-xs rounded-lg hover:bg-brand-navy whitespace-nowrap transition-colors"
+              >
+                Go to Manage Gate Pass to Approve
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Alert Banner */}
+              {isAllInwardCompleted ? (
+                <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm shadow-sm">
+                  <div className="flex items-center gap-3">
+                    <CheckCircle2 className="text-emerald-600 flex-shrink-0" size={24} />
+                    <div>
+                      <strong className="block font-bold text-emerald-950 text-base">Gate Pass Fully Received / Closed</strong>
+                      All returnable material items for Gate Pass <span className="font-extrabold text-brand-denim">{selectedGatePass.gatePassNumber}</span> have been completely received and verified. No items are remaining to inward.
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-600 text-white shadow-sm whitespace-nowrap">
+                    <CheckCircle2 size={14} className="mr-1.5" /> Fully Returned
+                  </span>
+                </div>
+              ) : (
+                <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sm shadow-sm">
+                  <div className="flex items-center gap-3">
+                    <CheckCircle2 className="text-emerald-600 flex-shrink-0" size={24} />
+                    <div>
+                      <strong className="block font-bold text-emerald-950 text-base">Gate Pass Approved</strong>
+                      Gate Pass <span className="font-extrabold text-brand-denim">{selectedGatePass.gatePassNumber}</span> is approved. Material Inward process can be logged below.
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-600 text-white shadow-sm whitespace-nowrap">
+                    <CheckCircle2 size={14} className="mr-1.5" /> Approved
+                  </span>
+                </div>
+              )}
+
+              {/* Step 3: Returnable Items Entry Table */}
+              <ReturnableItemsTable 
+                items={itemRows} 
+                onItemChange={handleItemChange} 
+                taxType={taxType}
+              />
+
+              {/* Step 4 & 5: Material Inward Transaction Details & Live Totals (Automatically removed when all items are inwarded) */}
+              {!isAllInwardCompleted ? (
+                <form onSubmit={handleSubmit} className="space-y-6">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                    <div className="lg:col-span-7">
+                      <InwardDetailsForm 
+                        details={inwardDetails}
+                        setDetails={setInwardDetails}
+                      />
+                    </div>
+
+                    <div className="lg:col-span-5">
+                      <InwardTotals 
+                        totals={totals}
+                        taxType={taxType}
+                        setTaxType={setTaxType}
+                        submitting={submitting}
+                      />
+                    </div>
+                  </div>
+                </form>
+              ) : (
+                <div className="bg-emerald-50/80 border border-emerald-300 rounded-xl p-6 text-center space-y-2 shadow-sm animate-fadeIn">
+                  <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 mb-1 shadow-sm">
+                    <CheckCircle2 size={26} />
+                  </div>
+                  <h4 className="font-extrabold text-emerald-950 text-base sm:text-lg">All Material Items Inwarded & Completed</h4>
+                  <p className="text-xs sm:text-sm text-emerald-800 max-w-xl mx-auto">
+                    All returnable material items for Gate Pass <span className="font-bold text-brand-navy">{selectedGatePass.gatePassNumber}</span> have been completely received and verified. The Material Inward Transaction Details section has been automatically hidden because no items are remaining.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Inward Receipts & History Section on Main Page */}
+          {inwardHistory && inwardHistory.length > 0 && (
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 sm:p-6 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <h3 className="text-lg font-bold text-brand-navy flex items-center gap-2">
+                    <FileText size={20} className="text-brand-denim" />
+                    Material Inward Receipts History ({inwardHistory.length} Vouchers Logged)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Gate Pass No: <span className="font-bold text-brand-navy">{selectedGatePass.gatePassNumber}</span> • {selectedGatePass.partyName || selectedGatePass.companyName}
+                  </p>
+                </div>
+              </div>
