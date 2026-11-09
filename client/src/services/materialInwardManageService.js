@@ -212,3 +212,217 @@ export const materialInwardManageService = {
       headerRow2.height = 24;
 
       for (let col = 1; col <= headers2.length; col++) {
+        const cell = headerRow2.getCell(col);
+        cell.font = navyHeaderStyle.font;
+        cell.fill = navyHeaderStyle.fill;
+        cell.alignment = navyHeaderStyle.alignment;
+        cell.border = navyHeaderStyle.border;
+      }
+
+      let rIndex = 4;
+      let counter = 1;
+
+      groups.forEach(g => {
+        (g.receipts || []).forEach(r => {
+          const row = ws2.getRow(rIndex);
+          row.values = [
+            counter++,
+            r.inwardNumber,
+            g.gatePassNumber,
+            g.partyName || g.vendorName,
+            safeFormatDate(r.inwardDate || r.createdAt, 'dd-MM-yyyy'),
+            r.gateEntryNumber || '-',
+            r.challanInvoiceNumber || '-',
+            r.documentType || 'Challan',
+            r.itemsCount || (r.items?.length || 0),
+            r.totalQuantity || 0,
+            r.subtotal || 0,
+            r.taxAmount || 0,
+            r.grandTotal || 0,
+            r.status || 'Approved'
+          ];
+
+          for (let col = 1; col <= headers2.length; col++) {
+            const cell = row.getCell(col);
+            cell.font = { name: 'Arial', size: 9.5 };
+            cell.border = regularBorder;
+            if (counter % 2 === 1) {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+            }
+            if ([1, 2, 3, 5, 6, 7, 8, 9, 10, 14].includes(col)) {
+              cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            } else if ([11, 12, 13].includes(col)) {
+              cell.alignment = { horizontal: 'right', vertical: 'middle' };
+              cell.numFmt = '₹#,##0.00';
+            } else {
+              cell.alignment = { horizontal: 'left', vertical: 'middle' };
+            }
+          }
+
+          row.height = 20;
+          rIndex++;
+        });
+      });
+
+      ws2.columns = [
+        { width: 6 },
+        { width: 18 },
+        { width: 16 },
+        { width: 26 },
+        { width: 14 },
+        { width: 16 },
+        { width: 22 },
+        { width: 14 },
+        { width: 12 },
+        { width: 14 },
+        { width: 16 },
+        { width: 16 },
+        { width: 18 },
+        { width: 16 }
+      ];
+    }
+
+    // ==========================================
+    // SHEET 3: Item-Wise Return Allocations
+    // ==========================================
+    if (exportType === 'both') {
+      const ws3 = workbook.addWorksheet('Item-Wise Allocations', {
+        views: [{ showGridLines: true }]
+      });
+
+      ws3.mergeCells('A1:L1');
+      const titleCell3 = ws3.getCell('A1');
+      titleCell3.value = 'MARUTI DENIM - ITEM-WISE RETURN & RECEIPT ALLOCATION HISTORY';
+      titleCell3.font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+      titleCell3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+      titleCell3.alignment = { horizontal: 'center', vertical: 'middle' };
+      ws3.getRow(1).height = 28;
+
+      const headers3 = [
+        'Gate Pass No.',
+        'Vendor',
+        'Item Description',
+        'Category',
+        'Unit',
+        'Original Qty',
+        'Total Received',
+        'Pending Qty',
+        'Item Status',
+        'Allocated MIR No.',
+        'MIR Date',
+        'Qty in this MIR'
+      ];
+
+      const headerRow3 = ws3.getRow(3);
+      headerRow3.values = headers3;
+      headerRow3.height = 24;
+
+      for (let col = 1; col <= headers3.length; col++) {
+        const cell = headerRow3.getCell(col);
+        cell.font = navyHeaderStyle.font;
+        cell.fill = navyHeaderStyle.fill;
+        cell.alignment = navyHeaderStyle.alignment;
+        cell.border = navyHeaderStyle.border;
+      }
+
+      let allocIndex = 4;
+      groups.forEach(g => {
+        (g.items || []).forEach(it => {
+          if (it.allocations && it.allocations.length > 0) {
+            it.allocations.forEach(al => {
+              const row = ws3.getRow(allocIndex);
+              row.values = [
+                g.gatePassNumber,
+                g.partyName || g.vendorName,
+                it.description,
+                it.category || '-',
+                it.unit || 'Nos',
+                it.originalQuantity,
+                it.receivedQuantity,
+                it.pendingQuantity,
+                it.returnStatus,
+                al.inwardNumber,
+                safeFormatDate(al.inwardDate, 'dd-MM-yyyy'),
+                al.receivedQuantity
+              ];
+
+              for (let col = 1; col <= headers3.length; col++) {
+                const cell = row.getCell(col);
+                cell.font = { name: 'Arial', size: 9.5 };
+                cell.border = regularBorder;
+                if ([1, 5, 6, 7, 8, 9, 10, 11, 12].includes(col)) {
+                  cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                } else {
+                  cell.alignment = { horizontal: 'left', vertical: 'middle' };
+                }
+              }
+
+              row.height = 20;
+              allocIndex++;
+            });
+          } else {
+            // Unreceived item row
+            const row = ws3.getRow(allocIndex);
+            row.values = [
+              g.gatePassNumber,
+              g.partyName || g.vendorName,
+              it.description,
+              it.category || '-',
+              it.unit || 'Nos',
+              it.originalQuantity,
+              it.receivedQuantity,
+              it.pendingQuantity,
+              it.returnStatus,
+              'None (No Receipt Yet)',
+              '-',
+              0
+            ];
+
+            for (let col = 1; col <= headers3.length; col++) {
+              const cell = row.getCell(col);
+              cell.font = { name: 'Arial', size: 9.5, italic: col >= 10 };
+              cell.border = regularBorder;
+              if ([1, 5, 6, 7, 8, 9, 10, 11, 12].includes(col)) {
+                cell.alignment = { horizontal: 'center', vertical: 'middle' };
+              } else {
+                cell.alignment = { horizontal: 'left', vertical: 'middle' };
+              }
+            }
+
+            row.height = 20;
+            allocIndex++;
+          }
+        });
+      });
+
+      ws3.columns = [
+        { width: 16 },
+        { width: 24 },
+        { width: 32 },
+        { width: 16 },
+        { width: 10 },
+        { width: 14 },
+        { width: 14 },
+        { width: 14 },
+        { width: 18 },
+        { width: 20 },
+        { width: 14 },
+        { width: 16 }
+      ];
+    }
+
+    // Write file and trigger download in browser
+    const buffer = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const dateStamp = safeFormatDate(new Date(), 'yyyy-MM-dd_HHmm');
+    a.download = `MarutiDenim_MaterialInwardRegister_${filenameSuffix || dateStamp}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+  }
+};
+
