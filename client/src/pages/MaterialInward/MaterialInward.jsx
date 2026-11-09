@@ -618,3 +618,312 @@ const MaterialInward = () => {
                   </p>
                 </div>
               </div>
+
+              {/* IF Gate Pass is CLOSED / FULLY RETURNED: Show Master Combined Receipt BEFORE the records list */}
+              {(isGatePassClosed || inwardHistory.length > 1) && (
+                <div className="bg-gradient-to-br from-emerald-50 via-teal-50 to-emerald-100/60 rounded-xl p-5 border border-emerald-200 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2.5 bg-emerald-600 text-white rounded-lg shadow-sm">
+                        <CheckCircle2 size={22} />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-extrabold text-emerald-950 text-base sm:text-lg">
+                            Master Combined Material Inward Receipt
+                          </h4>
+                          {isGatePassClosed && (
+                            <span className="bg-emerald-700 text-white text-[10px] font-extrabold px-2 py-0.5 rounded uppercase tracking-wider">
+                              Gate Pass Closed
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-emerald-800 font-medium mt-0.5">
+                          Consolidated receipt combining all {inwardHistory.length} inward vouchers with exact return dates & times.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => handlePreviewConsolidated(selectedGatePass, inwardHistory)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg shadow-sm transition-all"
+                      >
+                        <Eye size={14} /> Preview & Print Master Receipt
+                      </button>
+                      <button
+                        onClick={() => handleDownloadConsolidatedPdf(selectedGatePass)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 bg-brand-navy hover:bg-slate-900 text-white text-xs font-bold rounded-lg shadow-sm transition-all"
+                      >
+                        <Download size={14} /> Download Master PDF
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Master Combined Summary Numbers */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
+                    <div className="bg-white/80 backdrop-blur-sm p-2.5 rounded-lg border border-emerald-200/60">
+                      <span className="text-slate-500 font-semibold block text-[11px]">Combined Receipt Ref</span>
+                      <span className="font-extrabold text-emerald-950 text-xs">MI-CONSOLIDATED-{selectedGatePass.gatePassNumber}</span>
+                    </div>
+                    <div className="bg-white/80 backdrop-blur-sm p-2.5 rounded-lg border border-emerald-200/60">
+                      <span className="text-slate-500 font-semibold block text-[11px]">Total Inward Vouchers</span>
+                      <span className="font-extrabold text-slate-800 text-xs">{inwardHistory.length} Receipts Logged</span>
+                    </div>
+                    <div className="bg-white/80 backdrop-blur-sm p-2.5 rounded-lg border border-emerald-200/60">
+                      <span className="text-slate-500 font-semibold block text-[11px]">Total Returned Items</span>
+                      <span className="font-extrabold text-slate-800 text-xs">{inwardHistory.reduce((acc, h) => acc + (h.items?.length || 0), 0)} Items</span>
+                    </div>
+                    <div className="bg-white/80 backdrop-blur-sm p-2.5 rounded-lg border border-emerald-200/60">
+                      <span className="text-slate-500 font-semibold block text-[11px]">Combined Grand Total</span>
+                      <span className="font-extrabold text-emerald-700 text-sm">{formatINR(inwardHistory.reduce((acc, h) => acc + (h.grandTotal || 0), 0))}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* List of Individual Inward History Vouchers */}
+              <div className="space-y-4">
+                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  Individual Inward Receipts ({inwardHistory.length})
+                </h4>
+
+                {inwardHistory.map((inward, index) => {
+                  const isApproved = String(inward.status || '').toUpperCase() === 'APPROVED' || Boolean(inward.approvedAt) || inward.isApproved === true;
+
+                  return (
+                    <div
+                      key={inward._id || index}
+                      className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 hover:bg-white hover:border-brand-denim/40 transition-all shadow-sm space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/60 pb-3">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                          <span className="bg-brand-navy text-white font-extrabold px-2.5 py-1 rounded text-xs tracking-wide">
+                            {inward.inwardNumber}
+                          </span>
+                          {isApproved ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm">
+                              <CheckCircle2 size={12} className="text-emerald-600" /> Approved
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                              <Clock size={12} className="text-amber-600" /> Pending Approval
+                            </span>
+                          )}
+                          <span className="text-xs text-slate-600 flex items-center gap-1 font-semibold">
+                            <Calendar size={13} className="text-brand-denim" />
+                            {safeFormatDate(inward.inwardDate || inward.createdAt, 'dd MMM yyyy, hh:mm a')}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {/* Edit Button */}
+                          {isApproved ? (
+                            <button
+                              type="button"
+                              disabled
+                              title="Approved inward receipts are locked and cannot be edited"
+                              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 text-slate-400 border border-slate-200 text-xs font-semibold rounded-lg cursor-not-allowed opacity-60"
+                            >
+                              <Lock size={13} /> Edit (Locked)
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setEditingInward(inward)}
+                              className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold rounded-lg transition-all"
+                            >
+                              <Edit2 size={13} /> Edit
+                            </button>
+                          )}
+
+                          {/* Approve Button */}
+                          {isApproved ? (
+                            <span className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-extrabold rounded-lg select-none">
+                              <CheckCircle2 size={13} className="text-emerald-600" /> Approved & Locked
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setApprovingInward(inward)}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all"
+                            >
+                              <CheckCircle2 size={13} /> Approve
+                            </button>
+                          )}
+
+                        <button
+                          onClick={() => handlePreviewSingleInward(inward)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg transition-all"
+                        >
+                          <Eye size={13} /> Preview & Print
+                        </button>
+                        <button
+                          onClick={() => handleDownloadSinglePdf(inward)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-denim hover:bg-brand-navy text-white text-xs font-bold rounded-lg shadow-sm transition-all"
+                        >
+                          <Download size={13} /> Download PDF
+                        </button>
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const computedItems = (inward.items || []).map(it => {
+                        const rec = Number(it.receivedQuantity ?? it.receiveQty ?? 0);
+                        const rate = Number(it.rate ?? 0);
+                        const gstPct = Number(it.gstPercentage ?? 18);
+                        const tax = (it.taxableAmount !== undefined && it.taxableAmount !== null) ? Number(it.taxableAmount) : Math.round(rec * rate * 100) / 100;
+                        const gst = (it.gstAmount !== undefined && it.gstAmount !== null) ? Number(it.gstAmount) : Math.round((tax * gstPct / 100) * 100) / 100;
+                        const tot = (it.totalAmount !== undefined && it.totalAmount !== null && Number(it.totalAmount) > 0) ? Number(it.totalAmount) : Math.round((tax + gst) * 100) / 100;
+                        return { ...it, tax, gst, tot, rate, rec };
+                      });
+                      const autoSubtotal = computedItems.reduce((acc, it) => acc + it.tax, 0);
+                      const autoGrandTotal = computedItems.reduce((acc, it) => acc + it.tot, 0);
+                      const displaySubtotal = (inward.subtotal !== undefined && inward.subtotal !== null && Number(inward.subtotal) > 0)
+                        ? Number(inward.subtotal)
+                        : autoSubtotal;
+                      const displayGrandTotal = (inward.grandTotal !== undefined && inward.grandTotal !== null && Number(inward.grandTotal) > 0)
+                        ? Number(inward.grandTotal)
+                        : autoGrandTotal;
+
+                      return (
+                        <>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                            <div>
+                              <span className="text-slate-400 block font-medium">Gate Entry No:</span>
+                              <p className="font-bold text-slate-800">{inward.gateEntryNumber}</p>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block font-medium">Challan / Invoice:</span>
+                              <p className="font-semibold text-slate-700">{inward.challanInvoiceNumber} ({inward.documentType || 'Challan'})</p>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block font-medium">Subtotal:</span>
+                              <p className="font-semibold text-slate-700">{formatINR(displaySubtotal)}</p>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 block font-medium">Grand Total:</span>
+                              <p className="font-extrabold text-brand-navy text-sm">{formatINR(displayGrandTotal)}</p>
+                            </div>
+                          </div>
+
+                          {/* Items returned in this specific inward */}
+                          <div className="bg-white rounded-lg p-3 border border-slate-200/80">
+                            <p className="text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wider">
+                              Returned Material Items in this Inward
+                            </p>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-xs">
+                                <thead>
+                                  <tr className="text-slate-400 font-semibold border-b border-slate-200 pb-1 text-[11px]">
+                                    <th className="pb-1">Item Description</th>
+                                    <th className="pb-1 text-center">Orig Qty</th>
+                                    <th className="pb-1 text-center text-brand-navy">Received</th>
+                                    <th className="pb-1 text-right text-slate-600">Rate (₹)</th>
+                                    <th className="pb-1 text-center text-brand-denim">Remaining Pending</th>
+                                    <th className="pb-1 text-right">Total (₹)</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {computedItems.map((item, idx) => {
+                                    const origQty = item.originalQuantity || item.quantity || 0;
+                                    const recQty = item.rec;
+                                    const prevRec = item.previouslyReceivedQuantity || 0;
+                                    const pendingBefore = item.pendingQuantityBefore ?? Math.max(0, origQty - prevRec);
+                                    const remainingAfter = Math.max(0, pendingBefore - recQty);
+
+                                    return (
+                                      <tr key={idx} className="text-slate-700">
+                                        <td className="py-1.5 font-medium">{item.description}</td>
+                                        <td className="py-1.5 text-center text-slate-500">{origQty}</td>
+                                        <td className="py-1.5 text-center font-bold text-brand-navy">
+                                          {recQty} {item.unit || 'Nos'}
+                                        </td>
+                                        <td className="py-1.5 text-right font-semibold text-slate-600">
+                                          {item.rate > 0 ? Number(item.rate).toFixed(2) : '-'}
+                                        </td>
+                                        <td className="py-1.5 text-center font-bold text-slate-600">
+                                          {remainingAfter === 0 ? (
+                                            <span className="text-emerald-600 font-extrabold flex items-center justify-center">
+                                              <CheckCircle2 size={12} className="mr-0.5" /> 0 (Completed)
+                                            </span>
+                                          ) : (
+                                            <span className="text-brand-denim font-bold">{remainingAfter}</span>
+                                          )}
+                                        </td>
+                                        <td className="py-1.5 text-right font-bold text-slate-800">
+                                          {formatINR(item.tot)}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        </>
+                      );
+                    })()}
+
+                    {inward.remarks && (
+                      <p className="text-xs text-slate-500 italic bg-amber-50/50 p-2 rounded border border-amber-100">
+                        Remarks: {inward.remarks}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Preview Modal for freshly created or selected Material Inward */}
+      {showPreviewModal && createdInwardRecord && (
+        <MaterialInwardPreviewModal
+          materialInward={createdInwardRecord}
+          onClose={() => setShowPreviewModal(false)}
+        />
+      )}
+
+      {/* Inward History Modal */}
+      {showHistoryModal && selectedGatePass && (
+        <InwardHistoryModal
+          gatePass={selectedGatePass}
+          onClose={() => setShowHistoryModal(false)}
+        />
+      )}
+
+      {/* Confirmation Modal for Approving Material Inward */}
+      {approvingInward && (
+        <ApproveInwardConfirmModal
+          inward={approvingInward}
+          onClose={() => setApprovingInward(null)}
+          onSuccess={() => {
+            setApprovingInward(null);
+            if (selectedGatePass) {
+              loadHistoryForGatePass(selectedGatePass.gatePassNumber || selectedGatePass._id);
+            }
+          }}
+        />
+      )}
+
+      {/* Edit Modal for Material Inward */}
+      {editingInward && (
+        <EditInwardModal
+          inward={editingInward}
+          onClose={() => setEditingInward(null)}
+          onSuccess={() => {
+            setEditingInward(null);
+            if (selectedGatePass) {
+              loadHistoryForGatePass(selectedGatePass.gatePassNumber || selectedGatePass._id);
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+export default MaterialInward;
