@@ -112,3 +112,116 @@ const ManageKpiCards = ({ kpis = {}, activeFilter = {}, onFilterClick }) => {
       border: 'border-blue-200/80',
       activeBorder: 'border-blue-500 ring-2 ring-blue-400/20',
       filterKey: 'returnStatus',
+      filterVal: 'PARTIALLY_RETURNED',
+      subtitle: 'Batches In Process'
+    },
+    {
+      id: 'fully_returned',
+      label: 'Fully Returned',
+      value: kpis.fullyReturnedGatePasses || 0,
+      icon: CheckCircle2,
+      color: 'text-emerald-700',
+      bg: 'bg-emerald-50',
+      border: 'border-emerald-200/80',
+      activeBorder: 'border-emerald-500 ring-2 ring-emerald-400/20',
+      filterKey: 'returnStatus',
+      filterVal: 'FULLY_RETURNED',
+      subtitle: '100% Inward Completed'
+    },
+    {
+      id: 'received_qty',
+      label: 'Total Received Qty',
+      value: kpis.totalReceivedQuantity || 0,
+      icon: PackageCheck,
+      color: 'text-teal-700',
+      bg: 'bg-teal-50',
+      border: 'border-teal-200/80',
+      activeBorder: 'border-teal-500 ring-2 ring-teal-400/20',
+      filterKey: 'hasReceipts',
+      filterVal: 'yes',
+      subtitle: 'Units Verified in Store'
+    },
+    {
+      id: 'pending_qty',
+      label: 'Total Pending Qty',
+      value: kpis.totalPendingQuantity || 0,
+      icon: PackageMinus,
+      color: 'text-rose-700',
+      bg: 'bg-rose-50',
+      border: 'border-rose-200/80',
+      activeBorder: 'border-rose-500 ring-2 ring-rose-400/20',
+      filterKey: 'isOverdue',
+      filterVal: kpis.overdueCount > 0 ? 'yes' : null,
+      subtitle: kpis.overdueCount > 0 ? `${kpis.overdueCount} Overdue Passes` : 'Units Remaining to Inward'
+    }
+  ];
+
+  const isCardActive = (card) => {
+    if (card.filterKey === 'all') {
+      return (
+        (!activeFilter.returnStatus || activeFilter.returnStatus === 'ALL') &&
+        (!activeFilter.hasReceipts || activeFilter.hasReceipts === 'ALL') &&
+        (!activeFilter.isOverdue || activeFilter.isOverdue === 'ALL')
+      );
+    }
+    if (card.filterKey === 'returnStatus') {
+      return activeFilter.returnStatus === card.filterVal;
+    }
+    if (card.filterKey === 'hasReceipts') {
+      return activeFilter.hasReceipts === card.filterVal;
+    }
+    if (card.filterKey === 'isOverdue') {
+      return activeFilter.isOverdue === card.filterVal;
+    }
+    return false;
+  };
+
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+      {cards.map((c, index) => {
+        const Icon = c.icon;
+        const active = isCardActive(c);
+
+        return (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => onFilterClick && onFilterClick(c.filterKey, c.filterVal)}
+            className={`p-3 rounded-xl border text-left bg-white transition-all duration-200 relative group cursor-pointer hover:shadow-sm hover:-translate-y-0.5 ${
+              active ? c.activeBorder : c.border
+            }`}
+          >
+            {/* Top row: Icon & quick jump indicator */}
+            <div className="flex items-center justify-between mb-2">
+              <div className={`p-1.5 rounded-lg ${c.bg} ${c.color}`}>
+                <Icon size={14} />
+              </div>
+              <ArrowRight 
+                size={12} 
+                className={`text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity transform group-hover:translate-x-0.5`} 
+              />
+            </div>
+
+            {/* KPI Value with staggered count-up animation */}
+            <div className="text-lg sm:text-xl font-black text-brand-navy tracking-tight leading-none mb-1">
+              <AnimatedNumber value={c.value} delay={index * 40} duration={600} />
+            </div>
+
+            {/* Label */}
+            <div className="text-[11px] font-bold text-slate-700 leading-tight truncate">
+              {c.label}
+            </div>
+
+            {/* Subtitle / context cue */}
+            <div className="text-[10px] text-slate-400 font-medium truncate mt-0.5">
+              {c.subtitle}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
+export default ManageKpiCards;
+
