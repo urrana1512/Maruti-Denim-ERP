@@ -149,3 +149,154 @@ const ManageFilters = ({
 
           {/* Gate Pass Status Filter */}
           <div>
+            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              Gate Pass Status
+            </label>
+            <select
+              value={filters.gatePassStatus || 'ALL'}
+              onChange={(e) => onFilterChange({ gatePassStatus: e.target.value })}
+              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-brand-denim"
+            >
+              <option value="ALL">All GP Statuses</option>
+              <option value="OPEN">Open Gate Passes</option>
+              <option value="CLOSED">Closed Gate Passes</option>
+              <option value="CANCELLED">Cancelled Passes</option>
+            </select>
+          </div>
+
+          {/* Receipt Status Filter */}
+          <div>
+            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              Receipt (MIR) Status
+            </label>
+            <select
+              value={filters.receiptStatus || 'ALL'}
+              onChange={(e) => onFilterChange({ receiptStatus: e.target.value })}
+              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-brand-denim"
+            >
+              <option value="ALL">All Receipts</option>
+              <option value="APPROVED">Approved / Locked</option>
+              <option value="PENDING">Pending Approval</option>
+              <option value="CANCELLED">Cancelled Receipts</option>
+            </select>
+          </div>
+
+          {/* Overdue Filter */}
+          <div>
+            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              Overdue Status
+            </label>
+            <select
+              value={filters.isOverdue || 'ALL'}
+              onChange={(e) => onFilterChange({ isOverdue: e.target.value })}
+              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-brand-denim"
+            >
+              <option value="ALL">All Schedules</option>
+              <option value="yes">⚠️ Overdue Returns Only</option>
+              <option value="no">On-Time / Active</option>
+            </select>
+          </div>
+
+          {/* Start Date */}
+          <div>
+            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              From Date
+            </label>
+            <input
+              type="date"
+              value={filters.startDate || ''}
+              onChange={(e) => onFilterChange({ startDate: e.target.value })}
+              className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-brand-denim"
+            />
+          </div>
+
+          {/* End Date */}
+          <div>
+            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              To Date
+            </label>
+            <input
+              type="date"
+              value={filters.endDate || ''}
+              onChange={(e) => onFilterChange({ endDate: e.target.value })}
+              className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-brand-denim"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Active Filter Chips */}
+      {activeFilterCount > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <span className="text-[11px] font-bold text-slate-400 mr-1">Active:</span>
+
+          {filters.returnStatus && filters.returnStatus !== 'ALL' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-brand-denim/10 text-brand-denim border border-brand-denim/20">
+              Return: {filters.returnStatus}
+              <button type="button" onClick={() => removeFilter('returnStatus')} className="hover:text-brand-navy">
+                <X size={11} />
+              </button>
+            </span>
+          )}
+
+          {filters.gatePassStatus && filters.gatePassStatus !== 'ALL' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
+              GP: {filters.gatePassStatus}
+              <button type="button" onClick={() => removeFilter('gatePassStatus')} className="hover:text-slate-900">
+                <X size={11} />
+              </button>
+            </span>
+          )}
+
+          {filters.receiptStatus && filters.receiptStatus !== 'ALL' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+              MIR: {filters.receiptStatus}
+              <button type="button" onClick={() => removeFilter('receiptStatus')} className="hover:text-indigo-900">
+                <X size={11} />
+              </button>
+            </span>
+          )}
+
+          {filters.isOverdue && filters.isOverdue !== 'ALL' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+              Overdue: {filters.isOverdue === 'yes' ? 'Only Overdue' : 'On-Time'}
+              <button type="button" onClick={() => removeFilter('isOverdue')} className="hover:text-rose-900">
+                <X size={11} />
+              </button>
+            </span>
+          )}
+
+          {filters.hasReceipts && filters.hasReceipts !== 'ALL' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+              Receipts: {filters.hasReceipts === 'yes' ? 'With Receipts' : 'No Receipts'}
+              <button type="button" onClick={() => removeFilter('hasReceipts')} className="hover:text-teal-900">
+                <X size={11} />
+              </button>
+            </span>
+          )}
+
+          {(filters.startDate || filters.endDate) && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+              Date: {filters.startDate || 'Start'} to {filters.endDate || 'End'}
+              <button type="button" onClick={() => onFilterChange({ startDate: '', endDate: '' })} className="hover:text-amber-950">
+                <X size={11} />
+              </button>
+            </span>
+          )}
+
+          {filters.search && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200">
+              Search: "{filters.search}"
+              <button type="button" onClick={() => onFilterChange({ search: '' })} className="hover:text-slate-900">
+                <X size={11} />
+              </button>
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ManageFilters;
+
