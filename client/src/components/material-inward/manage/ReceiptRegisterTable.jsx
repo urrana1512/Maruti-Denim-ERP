@@ -189,3 +189,194 @@ const ReceiptRegisterTable = ({
                     {/* Items count */}
                     <td className="py-2.5 px-3 text-center font-bold text-slate-700">
                       {itemsCount}
+                    </td>
+
+                    {/* Current Receipt Received Quantity */}
+                    <td className="py-2.5 px-3 text-center font-extrabold text-brand-navy">
+                      {displayQty}
+                    </td>
+
+                    {/* Taxable Amount */}
+                    <td className="py-2.5 px-3 text-right font-medium text-slate-600">
+                      {formatINR(displaySubtotal)}
+                    </td>
+
+                    {/* Total GST */}
+                    <td className="py-2.5 px-3 text-right font-medium text-slate-600">
+                      {formatINR(displayTax)}
+                    </td>
+
+                    {/* Grand Total */}
+                    <td className="py-2.5 px-3 text-right font-black text-brand-navy">
+                      {formatINR(displayGrand)}
+                    </td>
+
+                    {/* Receipt Status Badge */}
+                    <td className="py-2.5 px-3 text-center">
+                      {isApproved ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                          <CheckCircle2 size={11} className="text-emerald-600" /> Approved
+                        </span>
+                      ) : isCancelled ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300">
+                          <AlertCircle size={11} className="text-rose-600" /> Cancelled
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                          <Clock size={11} className="text-amber-600" /> Pending
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Created By & Timestamp */}
+                    <td className="py-2.5 px-3 text-slate-600 truncate max-w-[120px]">
+                      <span className="font-semibold block truncate">{r.createdBy || 'Store Exec'}</span>
+                      <span className="text-[10px] text-slate-400 block truncate">
+                        {safeFormatDate(r.createdAt || r.inwardDate, 'hh:mm a')}
+                      </span>
+                    </td>
+
+                    {/* Actions Dropdown */}
+                    <td className="py-2.5 px-3 text-center relative">
+                      <button
+                        type="button"
+                        onClick={(e) => toggleMenu(e, r._id)}
+                        className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                        title="Receipt Actions"
+                      >
+                        <MoreVertical size={15} />
+                      </button>
+
+                      {/* Dropdown Menu */}
+                      {activeMenuId === r._id && (
+                        <>
+                          <div className="fixed inset-0 z-30" onClick={() => setActiveMenuId(null)} />
+                          <div className="absolute right-3 top-8 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-40 text-left text-xs animate-scale-in">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                onViewDetails(r);
+                              }}
+                              className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-semibold transition-colors"
+                            >
+                              <Eye size={13} className="text-brand-denim" />
+                              <span>View Details & Print</span>
+                            </button>
+
+                            {/* Edit (disabled if approved or cancelled) */}
+                            {isApproved ? (
+                              <button
+                                type="button"
+                                disabled
+                                title="Approved receipts cannot be edited"
+                                className="w-full px-3 py-1.5 flex items-center gap-2 text-slate-400 font-medium cursor-not-allowed opacity-60"
+                              >
+                                <Lock size={13} />
+                                <span>Edit (Locked)</span>
+                              </button>
+                            ) : isCancelled ? (
+                              <button
+                                type="button"
+                                disabled
+                                className="w-full px-3 py-1.5 flex items-center gap-2 text-slate-400 font-medium cursor-not-allowed opacity-60"
+                              >
+                                <Ban size={13} />
+                                <span>Edit (Cancelled)</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMenuId(null);
+                                  onEditReceipt(r);
+                                }}
+                                className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-blue-700 font-semibold transition-colors"
+                              >
+                                <Edit2 size={13} />
+                                <span>Edit Receipt</span>
+                              </button>
+                            )}
+
+                            {/* Approve (if pending) */}
+                            {!isApproved && !isCancelled && onApproveReceipt && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMenuId(null);
+                                  onApproveReceipt(r);
+                                }}
+                                className="w-full px-3 py-1.5 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 font-bold transition-colors"
+                              >
+                                <CheckCircle2 size={13} />
+                                <span>Approve Receipt</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                onDownloadPdf(r);
+                              }}
+                              className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium transition-colors"
+                            >
+                              <Download size={13} className="text-slate-500" />
+                              <span>Download PDF</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                onPrintReceipt(r);
+                              }}
+                              className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium transition-colors"
+                            >
+                              <Printer size={13} className="text-slate-500" />
+                              <span>Print Voucher</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMenuId(null);
+                                onViewAudit(r);
+                              }}
+                              className="w-full px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium transition-colors"
+                            >
+                              <History size={13} className="text-slate-500" />
+                              <span>Audit History</span>
+                            </button>
+
+                            {/* Cancel option if eligible and not already cancelled */}
+                            {!isCancelled && onCancelReceipt && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMenuId(null);
+                                  onCancelReceipt(r);
+                                }}
+                                className="w-full px-3 py-1.5 hover:bg-rose-50 flex items-center gap-2 text-rose-600 font-semibold border-t border-slate-100 transition-colors"
+                              >
+                                <Ban size={13} />
+                                <span>Cancel Receipt</span>
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ReceiptRegisterTable;
+
