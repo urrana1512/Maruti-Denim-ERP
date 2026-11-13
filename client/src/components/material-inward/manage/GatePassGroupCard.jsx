@@ -162,3 +162,167 @@ const GatePassGroupCard = ({
               {gatePass.vehicleNumber && (
                 <span className="text-slate-500 font-medium hidden md:flex items-center gap-1">
                   <Truck size={12} className="text-slate-400 shrink-0" />
+                  {gatePass.vehicleNumber}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Side: Quantity Summary & Animated Return Progress Indicator */}
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 lg:gap-6 min-w-0">
+          {/* Numbers: Issued / Received / Pending */}
+          <div className="flex items-center gap-3 text-xs">
+            <div className="bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200/80 text-center min-w-[64px]">
+              <span className="text-[10px] text-slate-400 uppercase font-bold block">Issued</span>
+              <span className="font-extrabold text-slate-800 text-xs">
+                {gatePass.totalReturnableQty || 0}
+              </span>
+            </div>
+
+            <div className="bg-emerald-50/60 px-2.5 py-1.5 rounded-lg border border-emerald-200 text-center min-w-[64px]">
+              <span className="text-[10px] text-emerald-700 uppercase font-bold block">Received</span>
+              <span className="font-black text-emerald-800 text-xs">
+                {gatePass.totalReceivedQty || 0}
+              </span>
+            </div>
+
+            <div className="bg-amber-50/60 px-2.5 py-1.5 rounded-lg border border-amber-200 text-center min-w-[64px]">
+              <span className="text-[10px] text-amber-700 uppercase font-bold block">Pending</span>
+              <span className="font-black text-amber-800 text-xs">
+                {gatePass.totalPendingQty || 0}
+              </span>
+            </div>
+          </div>
+
+          {/* Animated Visual Progress Bar (fill width from 0 to target) */}
+          <div className="w-full sm:w-36 space-y-1">
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span className="text-slate-400 text-[10px] uppercase">Return Progress</span>
+              <span className={`text-[11px] font-black ${recPercentage === 100 ? 'text-emerald-700' : 'text-brand-denim'}`}>
+                {recPercentage}%
+              </span>
+            </div>
+            <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden shadow-inner border border-slate-200/60">
+              <div 
+                className={`h-full transition-all duration-700 ease-out rounded-full ${
+                  recPercentage === 100 
+                    ? 'bg-emerald-500' 
+                    : recPercentage > 0 
+                      ? 'bg-brand-denim' 
+                      : 'bg-transparent'
+                }`}
+                style={{ width: `${recPercentage}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Parent Actions Dropdown */}
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setShowMenu(prev => !prev)}
+              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              title="Gate Pass Actions"
+            >
+              <MoreVertical size={16} />
+            </button>
+
+            {showMenu && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setShowMenu(false)} />
+                <div className="absolute right-0 top-9 w-52 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-40 text-left text-xs animate-scale-in">
+                  <div className="px-3 py-1.5 text-[10px] uppercase font-bold text-slate-400 tracking-wider border-b border-slate-100">
+                    Gate Pass Actions
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onViewGatePass(gatePass);
+                    }}
+                    className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-semibold transition-colors"
+                  >
+                    <Eye size={13} className="text-brand-denim" />
+                    <span>View Original Gate Pass</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onDownloadGatePassPdf(gatePass);
+                    }}
+                    className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium transition-colors"
+                  >
+                    <Download size={13} className="text-slate-500" />
+                    <span>Download Gate Pass PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onViewHistoryTimeline(gatePass);
+                    }}
+                    className="w-full px-3 py-2 hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium transition-colors"
+                  >
+                    <History size={13} className="text-brand-denim" />
+                    <span>Complete Receipt Timeline</span>
+                  </button>
+
+                  {isEligibleForInward && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMenu(false);
+                        onCreateInward(gatePass);
+                      }}
+                      className="w-full px-3 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 font-bold border-t border-slate-100 transition-colors"
+                    >
+                      <Plus size={13} />
+                      <span>Create Material Inward</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Expandable Section via CSS grid-template-rows smooth height transition */}
+      <div 
+        className="grid transition-all duration-300 ease-in-out border-t border-slate-100"
+        style={{
+          gridTemplateRows: isExpanded ? '1fr' : '0fr'
+        }}
+      >
+        <div className="overflow-hidden">
+          <div className="p-4 sm:p-6 bg-slate-50/50 space-y-5">
+            {/* Item-Wise Return Breakdown with Segmented Horizontal Bars */}
+            <ItemReturnSummary items={gatePass.items} />
+
+            {/* Child Receipts Register Table with Tree Guide Line */}
+            <ReceiptRegisterTable 
+              gatePass={gatePass}
+              receipts={gatePass.receipts}
+              onViewDetails={onViewReceiptDetails}
+              onEditReceipt={onEditReceipt}
+              onApproveReceipt={onApproveReceipt}
+              onCancelReceipt={onCancelReceipt}
+              onDownloadPdf={onDownloadReceiptPdf}
+              onPrintReceipt={onPrintReceipt}
+              onViewAudit={onViewReceiptAudit}
+              onCreateInward={() => onCreateInward(gatePass)}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default GatePassGroupCard;
+
