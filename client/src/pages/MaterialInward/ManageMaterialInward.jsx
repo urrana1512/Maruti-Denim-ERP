@@ -334,3 +334,171 @@ const ManageMaterialInward = () => {
             /* Empty State */
             <div className="bg-white rounded-xl border border-slate-200 p-12 text-center space-y-3">
               <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <Layers size={24} />
+              </div>
+              <h4 className="text-base font-bold text-slate-800">
+                No Gate Passes Found
+              </h4>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                No Returnable Gate Passes match the applied filters or search criteria.
+              </p>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-brand-denim bg-brand-denim/10 hover:bg-brand-denim/20 rounded-lg transition-colors"
+                >
+                  <RotateCcw size={12} /> Reset Filters
+                </button>
+              )}
+            </div>
+          ) : (
+            /* Grouped List of Gate Pass Cards */
+            groups.map((gp) => {
+              const gpKey = gp._id || gp.gatePassNumber;
+              const isExpanded = expandedGroupIds.has(gpKey);
+
+              return (
+                <GatePassGroupCard
+                  key={gpKey}
+                  gatePass={gp}
+                  isExpanded={isExpanded}
+                  onToggleExpand={() => toggleGroupExpand(gpKey)}
+                  onViewGatePass={(pass) => setSelectedGatePassForView(pass)}
+                  onDownloadGatePassPdf={(pass) => handleDownloadGatePassPdf(pass)}
+                  onViewHistoryTimeline={(pass) => setSelectedGatePassForTimeline(pass)}
+                  onCreateInward={(pass) => navigate(`/material-inward?gp=${encodeURIComponent(pass.gatePassNumber)}`)}
+                  onViewReceiptDetails={(r) => setSelectedReceiptForPreview(r)}
+                  onEditReceipt={(r) => setSelectedReceiptForEdit(r)}
+                  onApproveReceipt={(r) => setSelectedReceiptForApprove(r)}
+                  onCancelReceipt={(r) => setSelectedReceiptForCancel(r)}
+                  onDownloadReceiptPdf={(r) => handleDownloadReceiptPdf(r)}
+                  onPrintReceipt={(r) => setSelectedReceiptForPreview(r)}
+                  onViewReceiptAudit={(r) => setSelectedGatePassForTimeline(gp)}
+                />
+              );
+            })
+          )}
+        </div>
+      ) : (
+        /* =========================================================
+           ALL RECEIPTS FLAT REGISTER VIEW
+           ========================================================= */
+        <AllReceiptsFlatView
+          receipts={flatReceipts}
+          loading={loading}
+          onViewDetails={(r) => setSelectedReceiptForPreview(r)}
+          onEditReceipt={(r) => setSelectedReceiptForEdit(r)}
+          onApproveReceipt={(r) => setSelectedReceiptForApprove(r)}
+          onCancelReceipt={(r) => setSelectedReceiptForCancel(r)}
+          onDownloadPdf={(r) => handleDownloadReceiptPdf(r)}
+          onPrintReceipt={(r) => setSelectedReceiptForPreview(r)}
+          onViewAudit={(r) => {
+            const parentGp = groups.find(g => g.gatePassNumber === r.gatePassNumber);
+            if (parentGp) setSelectedGatePassForTimeline(parentGp);
+            else setSelectedReceiptForPreview(r);
+          }}
+        />
+      )}
+
+      {/* Pagination Controls */}
+      {pagination.totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+          <span className="text-xs text-slate-500 font-medium">
+            Showing Page <strong className="text-slate-800">{pagination.currentPage}</strong> of{' '}
+            <strong className="text-slate-800">{pagination.totalPages}</strong> ({viewMode === 'grouped' ? `${pagination.totalGroups} Gate Passes` : `${pagination.totalItems} Receipts`})
+          </span>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={pagination.currentPage <= 1}
+              onClick={() => handleFilterChange({ page: pagination.currentPage - 1 })}
+              className="px-3 py-1.5 bg-white border border-slate-200 text-xs font-bold text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+            >
+              Previous
+            </button>
+
+            <button
+              type="button"
+              disabled={pagination.currentPage >= pagination.totalPages}
+              onClick={() => handleFilterChange({ page: pagination.currentPage + 1 })}
+              className="px-3 py-1.5 bg-white border border-slate-200 text-xs font-bold text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================
+          MODALS INTEGRATION
+          ========================================================= */}
+
+      {/* Gate Pass View Modal */}
+      {selectedGatePassForView && (
+        <GatePassPreviewModal
+          isOpen={Boolean(selectedGatePassForView)}
+          onClose={() => setSelectedGatePassForView(null)}
+          gatePass={selectedGatePassForView}
+        />
+      )}
+
+      {/* Material Inward Receipt Preview & Print Modal */}
+      {selectedReceiptForPreview && (
+        <MaterialInwardPreviewModal
+          materialInward={selectedReceiptForPreview}
+          onClose={() => setSelectedReceiptForPreview(null)}
+        />
+      )}
+
+      {/* Edit Inward Receipt Modal */}
+      {selectedReceiptForEdit && (
+        <EditInwardModal
+          inward={selectedReceiptForEdit}
+          onClose={() => setSelectedReceiptForEdit(null)}
+          onSuccess={() => {
+            setSelectedReceiptForEdit(null);
+            fetchData(true);
+          }}
+        />
+      )}
+
+      {/* Approve Inward Confirm Modal (with attractive animation) */}
+      {selectedReceiptForApprove && (
+        <ApproveInwardConfirmModal
+          inward={selectedReceiptForApprove}
+          onClose={() => setSelectedReceiptForApprove(null)}
+          onSuccess={() => {
+            setSelectedReceiptForApprove(null);
+            fetchData(true);
+          }}
+        />
+      )}
+
+      {/* Cancel Inward Receipt Modal */}
+      {selectedReceiptForCancel && (
+        <CancelReceiptModal
+          receipt={selectedReceiptForCancel}
+          onClose={() => setSelectedReceiptForCancel(null)}
+          onSuccess={() => {
+            setSelectedReceiptForCancel(null);
+            fetchData(true);
+          }}
+        />
+      )}
+
+      {/* Gate Pass Receipt History & Chronological Timeline Modal */}
+      {selectedGatePassForTimeline && (
+        <GatePassHistoryTimelineModal
+          gatePass={selectedGatePassForTimeline}
+          onClose={() => setSelectedGatePassForTimeline(null)}
+          onPreviewReceipt={(r) => setSelectedReceiptForPreview(r)}
+        />
+      )}
+    </div>
+  );
+};
+
+export default ManageMaterialInward;
+
