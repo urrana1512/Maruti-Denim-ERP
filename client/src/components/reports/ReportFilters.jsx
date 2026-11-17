@@ -69,6 +69,11 @@ const ReportFilters = ({
         to = formatDateStr(now < fyEnd ? now : fyEnd);
         break;
       }
+      case 'All Time': {
+        from = '';
+        to = '';
+        break;
+      }
       case 'Custom Range':
       default:
         return;
@@ -79,8 +84,8 @@ const ReportFilters = ({
   };
 
   useEffect(() => {
-    // Set default preset on load
-    applyPreset('This Month');
+    // Set default preset on load: All Time so historical Gate Passes are immediately visible
+    applyPreset('All Time');
   }, []);
 
   const isInwardReport = activeTab === 'material-inward';
@@ -96,7 +101,7 @@ const ReportFilters = ({
         
         {/* Preset Selector Badges */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          {['Today', 'Yesterday', 'This Week', 'This Month', 'Previous Month', 'This Financial Year', 'Custom Range'].map(p => (
+          {['All Time', 'Today', 'Yesterday', 'This Week', 'This Month', 'Previous Month', 'This Financial Year', 'Custom Range'].map(p => (
             <button
               key={p}
               type="button"
@@ -138,147 +143,3 @@ const ReportFilters = ({
             {dateLabel} (To)
           </label>
           <input
-            type="date"
-            value={filters.toDate || ''}
-            onChange={(e) => {
-              setDatePreset('Custom Range');
-              onFilterChange('toDate', e.target.value);
-            }}
-            className="w-full px-3 py-2 border border-border-subtle rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-denim"
-          />
-        </div>
-
-        {/* Party / Company Dropdown */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Party / Company</label>
-          <select
-            value={filters.party || 'All'}
-            onChange={(e) => onFilterChange('party', e.target.value)}
-            className="w-full px-3 py-2 border border-border-subtle rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-denim"
-          >
-            <option value="All">All Parties</option>
-            {parties.map(p => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </select>
-        </div>
-
-        {/* Material Type */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Material Type</label>
-          <select
-            value={filters.materialType || 'All'}
-            onChange={(e) => onFilterChange('materialType', e.target.value)}
-            className="w-full px-3 py-2 border border-border-subtle rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-denim"
-          >
-            <option value="All">All Types</option>
-            <option value="RETURNABLE">Returnable</option>
-            <option value="NON_RETURNABLE">Non-Returnable</option>
-          </select>
-        </div>
-
-        {/* Gate Pass Status */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Gate Pass Status</label>
-          <select
-            value={filters.gatePassStatus || 'All'}
-            onChange={(e) => onFilterChange('gatePassStatus', e.target.value)}
-            className="w-full px-3 py-2 border border-border-subtle rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-denim"
-          >
-            <option value="All">All Gate Pass Statuses</option>
-            <option value="OPEN">OPEN</option>
-            <option value="CLOSED">CLOSED</option>
-          </select>
-        </div>
-
-        {/* Return Status */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Return Status</label>
-          <select
-            value={filters.returnStatus || 'All'}
-            onChange={(e) => onFilterChange('returnStatus', e.target.value)}
-            className="w-full px-3 py-2 border border-border-subtle rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-denim"
-          >
-            <option value="All">All Return Statuses</option>
-            <option value="PENDING">PENDING</option>
-            <option value="PARTIALLY_RETURNED">PARTIALLY_RETURNED</option>
-            <option value="FULLY_RETURNED">FULLY_RETURNED</option>
-          </select>
-        </div>
-
-        {/* Gate Pass Number Search */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Gate Pass No.</label>
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-3 text-slate-400" />
-            <input
-              type="text"
-              placeholder="e.g. GP-2026-0001"
-              value={filters.gatePassNumber || ''}
-              onChange={(e) => onFilterChange('gatePassNumber', e.target.value)}
-              className="w-full pl-8 pr-3 py-2 border border-border-subtle rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-denim"
-            />
-          </div>
-        </div>
-
-        {/* Inward / Item Search */}
-        <div>
-          <label className="block font-semibold text-slate-700 mb-1">Item / Material Search</label>
-          <div className="relative">
-            <Search size={14} className="absolute left-3 top-3 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search item name..."
-              value={filters.item || ''}
-              onChange={(e) => onFilterChange('item', e.target.value)}
-              className="w-full pl-8 pr-3 py-2 border border-border-subtle rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-denim"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Action Buttons Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
-        <div className="flex items-center space-x-2">
-          <button
-            type="button"
-            onClick={onApply}
-            className="px-4 py-2 bg-brand-navy hover:bg-slate-800 text-white rounded-lg font-bold text-xs sm:text-sm shadow-sm transition-colors flex items-center"
-          >
-            <Filter size={15} className="mr-1.5" /> Apply Filters
-          </button>
-          
-          <button
-            type="button"
-            onClick={onReset}
-            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold text-xs sm:text-sm transition-colors flex items-center"
-          >
-            <RefreshCw size={15} className="mr-1.5" /> Reset Filters
-          </button>
-        </div>
-
-        <div className="flex items-center space-x-2">
-          <button
-            type="button"
-            onClick={onExportExcel}
-            disabled={isExporting}
-            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold text-xs sm:text-sm shadow-sm transition-colors flex items-center disabled:opacity-50"
-          >
-            <FileSpreadsheet size={16} className="mr-1.5" />
-            {isExporting ? 'Generating Report...' : 'Export Excel Workbook'}
-          </button>
-
-          <button
-            type="button"
-            onClick={onExportPdf}
-            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-medium text-xs sm:text-sm shadow-sm transition-colors flex items-center"
-          >
-            <Printer size={15} className="mr-1.5" /> Print / PDF
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export default ReportFilters;
