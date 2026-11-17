@@ -1680,3 +1680,844 @@ const buildSectionWisePartySummarySheet = (workbook, reportTitle, records = []) 
   dataSheet.getCell(`J${currentRow}`).value = '';
   dataSheet.getCell(`K${currentRow}`).value = '';
   dataSheet.getCell(`L${currentRow}`).value = '';
+  dataSheet.getCell(`M${currentRow}`).value = grandTotalTaxable;
+  dataSheet.getCell(`N${currentRow}`).value = grandTotalAmount;
+
+  ['G','H','I','J','K','L','M','N'].forEach(c => {
+    const cell = dataSheet.getCell(`${c}${currentRow}`);
+    cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F2A47' } };
+    cell.fill = fillGrandTotal;
+    cell.border = borderDouble;
+    cell.alignment = { horizontal: 'right', vertical: 'middle' };
+    if (['G','H','I'].includes(c)) cell.numFmt = '#,##0.00';
+    if (['M','N'].includes(c)) cell.numFmt = '"₹" #,##0.00';
+  });
+
+  dataSheet.getRow(currentRow).height = 26;
+};
+
+/**
+ * Build Section-Wise Gate Pass Closure Register Worksheet (Client)
+ */
+const buildSectionWiseClosureSheet = (workbook, reportTitle, records = []) => {
+  const dataSheet = workbook.addWorksheet('Gate Pass Closure Register', {
+    views: [{ showGridLines: true }]
+  });
+
+  const columnsConfig = [
+    { key: 'colA', width: 14 },
+    { key: 'colB', width: 22 },
+    { key: 'colC', width: 14 },
+    { key: 'colD', width: 22 },
+    { key: 'colE', width: 28 },
+    { key: 'colF', width: 14 },
+    { key: 'colG', width: 14 },
+    { key: 'colH', width: 14 },
+    { key: 'colI', width: 10 },
+    { key: 'colJ', width: 26 },
+    { key: 'colK', width: 14 },
+    { key: 'colL', width: 16 },
+    { key: 'colM', width: 10 },
+    { key: 'colN', width: 14 },
+    { key: 'colO', width: 18 }
+  ];
+
+  dataSheet.columns = columnsConfig.map(c => ({ width: c.width }));
+
+  const fontMainTitle = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+  const fontSecBanner = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  const fontHeaderLabel = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF334155' } };
+  const fontHeaderValue = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F2A47' } };
+  const fontTableHead = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+  const fontDataCell = { name: 'Calibri', size: 10, color: { argb: 'FF1E293B' } };
+  const fontTotalCell = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F2A47' } };
+
+  const fillMainTitle = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2A47' } };
+  const fillSecBanner = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+  const fillLeftHeader = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+  const fillRightHeader = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+  const fillItemHeadLeft = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+  const fillItemHeadRight = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2A47' } };
+  const fillSubtotal = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+  const fillGrandTotal = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0F2FE' } };
+
+  const borderThin = {
+    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+  };
+  const borderDouble = {
+    top: { style: 'double', color: { argb: 'FF0F2A47' } },
+    bottom: { style: 'double', color: { argb: 'FF0F2A47' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+  };
+
+  let currentRow = 1;
+
+  dataSheet.mergeCells(`A${currentRow}:O${currentRow}`);
+  const titleCell = dataSheet.getCell(`A${currentRow}`);
+  titleCell.value = 'MARUTI NANDAN DENIM PVT LTD — GATE PASS CLOSURE & INWARD AUDIT REPORT (SECTION-WISE)';
+  titleCell.font = fontMainTitle;
+  titleCell.fill = fillMainTitle;
+  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  dataSheet.getRow(currentRow).height = 28;
+  currentRow += 2;
+
+  if (!records || records.length === 0) {
+    dataSheet.addRow(['No Closed Gate Pass records found for the selected filter criteria.']).font = { italic: true };
+    return;
+  }
+
+  let grandOrigQty = 0;
+  let grandRetQty = 0;
+  let grandTaxable = 0;
+  let grandGst = 0;
+  let grandAmount = 0;
+
+  records.forEach((gp, idx) => {
+    const sectionNum = idx + 1;
+    const gpNo = gp.gatePassNumber || 'UNKNOWN';
+    const partyName = gp.companyName || '-';
+
+    dataSheet.mergeCells(`A${currentRow}:O${currentRow}`);
+    const bannerCell = dataSheet.getCell(`A${currentRow}`);
+    bannerCell.value = `SECTION #${sectionNum} | CLOSED GATE PASS NO: ${gpNo} | PARTY: ${partyName.toUpperCase()} | CLOSURE DATE: ${safeFormatDate(gp.closureDate || gp.finalInwardDate)}`;
+    bannerCell.font = fontSecBanner;
+    bannerCell.fill = fillSecBanner;
+    bannerCell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+    dataSheet.getRow(currentRow).height = 24;
+    currentRow++;
+
+    // Row 1
+    dataSheet.getCell(`A${currentRow}`).value = 'Gate Pass No.:';
+    dataSheet.mergeCells(`B${currentRow}:D${currentRow}`);
+    dataSheet.getCell(`B${currentRow}`).value = `${gpNo} (Date: ${safeFormatDate(gp.date)})`;
+
+    dataSheet.getCell(`E${currentRow}`).value = 'Pass Type / Dept:';
+    dataSheet.mergeCells(`F${currentRow}:O${currentRow}`);
+    dataSheet.getCell(`F${currentRow}`).value = `${gp.passType || 'Returnable'} | Department: ${gp.department || 'GENERAL'}`;
+
+    dataSheet.getCell(`A${currentRow}`).font = fontHeaderLabel;
+    dataSheet.getCell(`A${currentRow}`).fill = fillLeftHeader;
+    dataSheet.getCell(`A${currentRow}`).border = borderThin;
+    dataSheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle' };
+    dataSheet.getCell(`B${currentRow}`).font = fontHeaderValue;
+    dataSheet.getCell(`B${currentRow}`).border = borderThin;
+    dataSheet.getCell(`B${currentRow}`).alignment = { vertical: 'middle' };
+
+    dataSheet.getCell(`E${currentRow}`).font = fontHeaderLabel;
+    dataSheet.getCell(`E${currentRow}`).fill = fillRightHeader;
+    dataSheet.getCell(`E${currentRow}`).border = borderThin;
+    dataSheet.getCell(`E${currentRow}`).alignment = { vertical: 'middle' };
+    dataSheet.getCell(`F${currentRow}`).font = fontHeaderValue;
+    dataSheet.getCell(`F${currentRow}`).border = borderThin;
+    dataSheet.getCell(`F${currentRow}`).alignment = { vertical: 'middle' };
+
+    dataSheet.getRow(currentRow).height = 20;
+    currentRow++;
+
+    // Row 2
+    dataSheet.getCell(`A${currentRow}`).value = 'Party / Vendor:';
+    dataSheet.mergeCells(`B${currentRow}:D${currentRow}`);
+    dataSheet.getCell(`B${currentRow}`).value = `${partyName} ${gp.vendorGstin && gp.vendorGstin !== '-' ? '(GSTIN: ' + gp.vendorGstin + ')' : ''}`;
+
+    dataSheet.getCell(`E${currentRow}`).value = 'Vendor Address:';
+    dataSheet.mergeCells(`F${currentRow}:O${currentRow}`);
+    dataSheet.getCell(`F${currentRow}`).value = gp.vendorAddress || 'Not specified';
+
+    dataSheet.getCell(`A${currentRow}`).font = fontHeaderLabel;
+    dataSheet.getCell(`A${currentRow}`).fill = fillLeftHeader;
+    dataSheet.getCell(`A${currentRow}`).border = borderThin;
+    dataSheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle' };
+    dataSheet.getCell(`B${currentRow}`).font = fontHeaderValue;
+    dataSheet.getCell(`B${currentRow}`).border = borderThin;
+    dataSheet.getCell(`B${currentRow}`).alignment = { vertical: 'middle' };
+
+    dataSheet.getCell(`E${currentRow}`).font = fontHeaderLabel;
+    dataSheet.getCell(`E${currentRow}`).fill = fillRightHeader;
+    dataSheet.getCell(`E${currentRow}`).border = borderThin;
+    dataSheet.getCell(`E${currentRow}`).alignment = { vertical: 'middle' };
+    dataSheet.getCell(`F${currentRow}`).font = fontHeaderValue;
+    dataSheet.getCell(`F${currentRow}`).border = borderThin;
+    dataSheet.getCell(`F${currentRow}`).alignment = { vertical: 'middle' };
+
+    dataSheet.getRow(currentRow).height = 20;
+    currentRow++;
+
+    // Row 3
+    dataSheet.getCell(`A${currentRow}`).value = 'Created By:';
+    dataSheet.mergeCells(`B${currentRow}:D${currentRow}`);
+    dataSheet.getCell(`B${currentRow}`).value = gp.createdBy || 'System Staff';
+
+    dataSheet.getCell(`E${currentRow}`).value = 'Vehicle / Driver:';
+    dataSheet.mergeCells(`F${currentRow}:H${currentRow}`);
+    dataSheet.getCell(`F${currentRow}`).value = `${gp.vehicleNumber || '-'} ${gp.driverName && gp.driverName !== '-' ? ' / Driver: ' + gp.driverName : ''}`;
+
+    dataSheet.mergeCells(`I${currentRow}:J${currentRow}`);
+    dataSheet.getCell(`I${currentRow}`).value = 'Purpose / Cost Ctr:';
+    dataSheet.mergeCells(`K${currentRow}:O${currentRow}`);
+    dataSheet.getCell(`K${currentRow}`).value = `${gp.purpose || '-'} | Cost Ctr: ${gp.costCentre || '-'}`;
+
+    dataSheet.getCell(`A${currentRow}`).font = fontHeaderLabel;
+    dataSheet.getCell(`A${currentRow}`).fill = fillLeftHeader;
+    dataSheet.getCell(`A${currentRow}`).border = borderThin;
+    dataSheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle' };
+    dataSheet.getCell(`B${currentRow}`).font = fontHeaderValue;
+    dataSheet.getCell(`B${currentRow}`).border = borderThin;
+    dataSheet.getCell(`B${currentRow}`).alignment = { vertical: 'middle' };
+
+    ['E', 'I'].forEach(c => {
+      const cell = dataSheet.getCell(`${c}${currentRow}`);
+      cell.font = fontHeaderLabel; cell.fill = fillRightHeader; cell.border = borderThin; cell.alignment = { vertical: 'middle' };
+    });
+    ['F', 'K'].forEach(c => {
+      const cell = dataSheet.getCell(`${c}${currentRow}`);
+      cell.font = fontHeaderValue; cell.border = borderThin; cell.alignment = { vertical: 'middle' };
+    });
+
+    dataSheet.getRow(currentRow).height = 20;
+    currentRow++;
+
+    // Row 4
+    dataSheet.getCell(`A${currentRow}`).value = 'Days to Close:';
+    dataSheet.mergeCells(`B${currentRow}:D${currentRow}`);
+    dataSheet.getCell(`B${currentRow}`).value = `${gp.totalDaysToClose || 0} Days (Closed: ${safeFormatDate(gp.closureDate)})`;
+
+    dataSheet.getCell(`E${currentRow}`).value = 'Final Inward No.:';
+    dataSheet.mergeCells(`F${currentRow}:H${currentRow}`);
+    dataSheet.getCell(`F${currentRow}`).value = gp.finalInwardNumber || '-';
+
+    dataSheet.mergeCells(`I${currentRow}:J${currentRow}`);
+    dataSheet.getCell(`I${currentRow}`).value = 'Return Status:';
+    dataSheet.mergeCells(`K${currentRow}:O${currentRow}`);
+    const badgeCell = dataSheet.getCell(`K${currentRow}`);
+    badgeCell.value = gp.returnStatus || 'FULLY_RETURNED';
+    badgeCell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF065F46' } };
+    badgeCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+    badgeCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    badgeCell.border = borderThin;
+
+    dataSheet.getCell(`A${currentRow}`).font = fontHeaderLabel;
+    dataSheet.getCell(`A${currentRow}`).fill = fillLeftHeader;
+    dataSheet.getCell(`A${currentRow}`).border = borderThin;
+    dataSheet.getCell(`A${currentRow}`).alignment = { vertical: 'middle' };
+    dataSheet.getCell(`B${currentRow}`).font = fontHeaderValue;
+    dataSheet.getCell(`B${currentRow}`).border = borderThin;
+    dataSheet.getCell(`B${currentRow}`).alignment = { vertical: 'middle' };
+
+    ['E', 'I'].forEach(c => {
+      const cell = dataSheet.getCell(`${c}${currentRow}`);
+      cell.font = fontHeaderLabel; cell.fill = fillRightHeader; cell.border = borderThin; cell.alignment = { vertical: 'middle' };
+    });
+    dataSheet.getCell(`F${currentRow}`).font = fontHeaderValue;
+    dataSheet.getCell(`F${currentRow}`).border = borderThin;
+    dataSheet.getCell(`F${currentRow}`).alignment = { vertical: 'middle' };
+
+    dataSheet.getRow(currentRow).height = 20;
+    currentRow++;
+
+    // Items table header
+    dataSheet.mergeCells(`A${currentRow}:D${currentRow}`);
+    dataSheet.getCell(`A${currentRow}`).value = 'GATE PASS ITEMS & INWARD AUDIT SPECIFICATION';
+    dataSheet.getCell(`A${currentRow}`).font = fontTableHead;
+    dataSheet.getCell(`A${currentRow}`).fill = fillItemHeadLeft;
+    dataSheet.getCell(`A${currentRow}`).alignment = { horizontal: 'center', vertical: 'middle' };
+
+    const itemHeaders = [
+      { col: 'E', title: 'Item Description', align: 'left' },
+      { col: 'F', title: 'Category', align: 'center' },
+      { col: 'G', title: 'Orig. Return Qty', align: 'right' },
+      { col: 'H', title: 'Total Rec. Qty', align: 'right' },
+      { col: 'I', title: 'Unit', align: 'center' },
+      { col: 'J', title: 'Inward Receipts (Voucher & Date)', align: 'left' },
+      { col: 'K', title: 'Rate (₹)', align: 'right' },
+      { col: 'L', title: 'Taxable Amt (₹)', align: 'right' },
+      { col: 'M', title: 'GST %', align: 'center' },
+      { col: 'N', title: 'GST Amt (₹)', align: 'right' },
+      { col: 'O', title: 'Total Amount (₹)', align: 'right' }
+    ];
+
+    itemHeaders.forEach(h => {
+      const cell = dataSheet.getCell(`${h.col}${currentRow}`);
+      cell.value = h.title;
+      cell.font = fontTableHead;
+      cell.fill = fillItemHeadRight;
+      cell.alignment = { horizontal: h.align, vertical: 'middle' };
+      cell.border = borderThin;
+    });
+    dataSheet.getRow(currentRow).height = 22;
+    currentRow++;
+
+    let secOrigQty = 0;
+    let secRetQty = 0;
+    let secTaxable = 0;
+    let secGst = 0;
+    let secTotal = 0;
+
+    const items = gp.items || [];
+    items.forEach((it, itemIdx) => {
+      dataSheet.mergeCells(`A${currentRow}:D${currentRow}`);
+      const itemLabel = dataSheet.getCell(`A${currentRow}`);
+      itemLabel.value = `Item #${itemIdx + 1}`;
+      itemLabel.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF64748B' } };
+      itemLabel.alignment = { horizontal: 'center', vertical: 'middle' };
+      itemLabel.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFAFAFA' } };
+      itemLabel.border = borderThin;
+
+      const origQ = Number(it.originalQuantity) || Number(it.quantity) || 0;
+      const recQ = Number(it.returnedQuantity) || Number(it.receivedQuantity) || 0;
+      const rateVal = Number(it.rate) || 0;
+      const taxableVal = Number(it.taxableAmount) || (origQ * rateVal);
+      const gstPct = Number(it.gstPercentage) || (taxableVal > 0 ? 18 : 0);
+      const gstVal = Number(it.gstAmount) || (taxableVal * (gstPct / 100));
+      const totalVal = Number(it.grandTotal || it.totalAmount) || (taxableVal + gstVal);
+
+      secOrigQty += origQ;
+      secRetQty += recQ;
+      secTaxable += taxableVal;
+      secGst += gstVal;
+      secTotal += totalVal;
+
+      dataSheet.getCell(`E${currentRow}`).value = it.description || it.itemDescription || '-';
+      dataSheet.getCell(`F${currentRow}`).value = it.category || 'OCR';
+      dataSheet.getCell(`G${currentRow}`).value = origQ;
+      dataSheet.getCell(`H${currentRow}`).value = recQ;
+      dataSheet.getCell(`I${currentRow}`).value = it.unit || it.uom || 'Nos';
+      dataSheet.getCell(`J${currentRow}`).value = it.inwardDetailsStr || '-';
+      dataSheet.getCell(`K${currentRow}`).value = rateVal;
+      dataSheet.getCell(`L${currentRow}`).value = taxableVal;
+      dataSheet.getCell(`M${currentRow}`).value = `${gstPct}%`;
+      dataSheet.getCell(`N${currentRow}`).value = gstVal;
+      dataSheet.getCell(`O${currentRow}`).value = totalVal;
+
+      ['E', 'F', 'J'].forEach(c => dataSheet.getCell(`${c}${currentRow}`).alignment = { horizontal: c === 'F' ? 'center' : 'left', vertical: 'middle' });
+      ['G', 'H'].forEach(c => {
+        const cell = dataSheet.getCell(`${c}${currentRow}`);
+        cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        cell.numFmt = '#,##0.00';
+      });
+      ['I', 'M'].forEach(c => dataSheet.getCell(`${c}${currentRow}`).alignment = { horizontal: 'center', vertical: 'middle' });
+      ['K', 'L', 'N', 'O'].forEach(c => {
+        const cell = dataSheet.getCell(`${c}${currentRow}`);
+        cell.alignment = { horizontal: 'right', vertical: 'middle' };
+        cell.numFmt = '"₹" #,##0.00';
+      });
+
+      ['E','F','G','H','I','J','K','L','M','N','O'].forEach(c => {
+        dataSheet.getCell(`${c}${currentRow}`).font = fontDataCell;
+        dataSheet.getCell(`${c}${currentRow}`).border = borderThin;
+      });
+
+      dataSheet.getRow(currentRow).height = 20;
+      currentRow++;
+    });
+
+    grandOrigQty += secOrigQty;
+    grandRetQty += secRetQty;
+    grandTaxable += secTaxable;
+    grandGst += secGst;
+    grandAmount += secTotal;
+
+    // Section Summary
+    dataSheet.mergeCells(`A${currentRow}:F${currentRow}`);
+    const secTotalLabel = dataSheet.getCell(`A${currentRow}`);
+    secTotalLabel.value = `SECTION TOTALS (${gpNo}):`;
+    secTotalLabel.font = fontTotalCell;
+    secTotalLabel.alignment = { horizontal: 'right', vertical: 'middle' };
+    secTotalLabel.fill = fillSubtotal;
+    secTotalLabel.border = borderDouble;
+
+    const cellG = dataSheet.getCell(`G${currentRow}`);
+    cellG.value = secOrigQty;
+    cellG.font = fontTotalCell;
+    cellG.alignment = { horizontal: 'right', vertical: 'middle' };
+    cellG.numFmt = '#,##0.00';
+    cellG.fill = fillSubtotal;
+    cellG.border = borderDouble;
+
+    const cellH = dataSheet.getCell(`H${currentRow}`);
+    cellH.value = secRetQty;
+    cellH.font = fontTotalCell;
+    cellH.alignment = { horizontal: 'right', vertical: 'middle' };
+    cellH.numFmt = '#,##0.00';
+    cellH.fill = fillSubtotal;
+    cellH.border = borderDouble;
+
+    ['I', 'J', 'K'].forEach(c => {
+      const cell = dataSheet.getCell(`${c}${currentRow}`);
+      cell.value = '-'; cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.fill = fillSubtotal; cell.border = borderDouble;
+    });
+
+    const cellL = dataSheet.getCell(`L${currentRow}`);
+    cellL.value = secTaxable;
+    cellL.font = fontTotalCell;
+    cellL.alignment = { horizontal: 'right', vertical: 'middle' };
+    cellL.numFmt = '"₹" #,##0.00';
+    cellL.fill = fillSubtotal;
+    cellL.border = borderDouble;
+
+    const cellM = dataSheet.getCell(`M${currentRow}`);
+    cellM.value = '-'; cellM.alignment = { horizontal: 'center', vertical: 'middle' };
+    cellM.fill = fillSubtotal; cellM.border = borderDouble;
+
+    const cellN = dataSheet.getCell(`N${currentRow}`);
+    cellN.value = secGst;
+    cellN.font = fontTotalCell;
+    cellN.alignment = { horizontal: 'right', vertical: 'middle' };
+    cellN.numFmt = '"₹" #,##0.00';
+    cellN.fill = fillSubtotal;
+    cellN.border = borderDouble;
+
+    const cellO = dataSheet.getCell(`O${currentRow}`);
+    cellO.value = secTotal;
+    cellO.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F2A47' } };
+    cellO.alignment = { horizontal: 'right', vertical: 'middle' };
+    cellO.numFmt = '"₹" #,##0.00';
+    cellO.fill = fillGrandTotal;
+    cellO.border = borderDouble;
+
+    dataSheet.getRow(currentRow).height = 22;
+    currentRow++;
+
+    // Inward Vouchers Log
+    const inwards = gp.inwards || [];
+    if (inwards.length > 0) {
+      currentRow++;
+      dataSheet.mergeCells(`A${currentRow}:O${currentRow}`);
+      const invHead = dataSheet.getCell(`A${currentRow}`);
+      invHead.value = `INWARD RECEIPT VOUCHERS AUDIT LOG FOR ${gpNo} (${inwards.length} RECEIPT VOUCHERS)`;
+      invHead.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      invHead.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B82F6' } };
+      invHead.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+      dataSheet.getRow(currentRow).height = 22;
+      currentRow++;
+
+      dataSheet.mergeCells(`A${currentRow}:D${currentRow}`);
+      dataSheet.getCell(`A${currentRow}`).value = 'Inward Voucher No. & Date';
+      dataSheet.mergeCells(`E${currentRow}:H${currentRow}`);
+      dataSheet.getCell(`E${currentRow}`).value = 'Gate Entry & Invoice No.';
+      dataSheet.mergeCells(`I${currentRow}:J${currentRow}`);
+      dataSheet.getCell(`I${currentRow}`).value = 'Subtotal Taxable (₹)';
+      dataSheet.mergeCells(`K${currentRow}:L${currentRow}`);
+      dataSheet.getCell(`K${currentRow}`).value = 'Total GST (₹)';
+      dataSheet.mergeCells(`M${currentRow}:N${currentRow}`);
+      dataSheet.getCell(`M${currentRow}`).value = 'Grand Total (₹)';
+      dataSheet.getCell(`O${currentRow}`).value = 'Created & Approved By';
+
+      ['A', 'E', 'I', 'K', 'M', 'O'].forEach(c => {
+        const cell = dataSheet.getCell(`${c}${currentRow}`);
+        cell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF1E293B' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+        cell.alignment = { horizontal: ['I','K','M'].includes(c) ? 'right' : 'center', vertical: 'middle' };
+        cell.border = borderThin;
+      });
+      dataSheet.getRow(currentRow).height = 20;
+      currentRow++;
+
+      inwards.forEach(mi => {
+        dataSheet.mergeCells(`A${currentRow}:D${currentRow}`);
+        dataSheet.getCell(`A${currentRow}`).value = `${mi.inwardNumber} (${safeFormatDate(mi.inwardDate)})`;
+        dataSheet.mergeCells(`E${currentRow}:H${currentRow}`);
+        dataSheet.getCell(`E${currentRow}`).value = `GE: ${mi.gateEntryNumber} | Inv: ${mi.challanInvoiceNumber}`;
+        dataSheet.mergeCells(`I${currentRow}:J${currentRow}`);
+        const cI = dataSheet.getCell(`I${currentRow}`);
+        cI.value = Number(mi.subtotal) || 0;
+        cI.numFmt = '"₹" #,##0.00';
+        dataSheet.mergeCells(`K${currentRow}:L${currentRow}`);
+        const cK = dataSheet.getCell(`K${currentRow}`);
+        cK.value = Number(mi.totalGst) || 0;
+        cK.numFmt = '"₹" #,##0.00';
+        dataSheet.mergeCells(`M${currentRow}:N${currentRow}`);
+        const cM = dataSheet.getCell(`M${currentRow}`);
+        cM.value = Number(mi.grandTotal) || 0;
+        cM.numFmt = '"₹" #,##0.00';
+        dataSheet.getCell(`O${currentRow}`).value = `Created: ${mi.createdBy} | Appr: ${mi.approvedBy}`;
+
+        ['A', 'E', 'I', 'K', 'M', 'O'].forEach(c => {
+          const cell = dataSheet.getCell(`${c}${currentRow}`);
+          cell.font = fontDataCell;
+          cell.border = borderThin;
+          cell.alignment = { horizontal: ['I','K','M'].includes(c) ? 'right' : 'left', vertical: 'middle' };
+        });
+        dataSheet.getRow(currentRow).height = 18;
+        currentRow++;
+      });
+    }
+
+    currentRow += 2;
+  });
+
+  // Grand Summary Banner Row
+  dataSheet.mergeCells(`A${currentRow}:F${currentRow}`);
+  const grandLabel = dataSheet.getCell(`A${currentRow}`);
+  grandLabel.value = `GRAND TOTAL (ALL ${records.length} CLOSED GATE PASS SECTIONS):`;
+  grandLabel.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  grandLabel.alignment = { horizontal: 'right', vertical: 'middle' };
+  grandLabel.fill = fillSecBanner;
+
+  const gCellG = dataSheet.getCell(`G${currentRow}`);
+  gCellG.value = grandOrigQty;
+  gCellG.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  gCellG.alignment = { horizontal: 'right', vertical: 'middle' };
+  gCellG.numFmt = '#,##0.00';
+  gCellG.fill = fillSecBanner;
+
+  const gCellH = dataSheet.getCell(`H${currentRow}`);
+  gCellH.value = grandRetQty;
+  gCellH.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  gCellH.alignment = { horizontal: 'right', vertical: 'middle' };
+  gCellH.numFmt = '#,##0.00';
+  gCellH.fill = fillSecBanner;
+
+  ['I', 'J', 'K'].forEach(c => {
+    const cell = dataSheet.getCell(`${c}${currentRow}`);
+    cell.value = '-'; cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = fillSecBanner;
+  });
+
+  const gCellL = dataSheet.getCell(`L${currentRow}`);
+  gCellL.value = grandTaxable;
+  gCellL.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  gCellL.alignment = { horizontal: 'right', vertical: 'middle' };
+  gCellL.numFmt = '"₹" #,##0.00';
+  gCellL.fill = fillSecBanner;
+
+  const gCellM = dataSheet.getCell(`M${currentRow}`);
+  gCellM.value = '-'; gCellM.alignment = { horizontal: 'center', vertical: 'middle' };
+  gCellM.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  gCellM.fill = fillSecBanner;
+
+  const gCellN = dataSheet.getCell(`N${currentRow}`);
+  gCellN.value = grandGst;
+  gCellN.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  gCellN.alignment = { horizontal: 'right', vertical: 'middle' };
+  gCellN.numFmt = '"₹" #,##0.00';
+  gCellN.fill = fillSecBanner;
+
+  const gCellO = dataSheet.getCell(`O${currentRow}`);
+  gCellO.value = grandAmount;
+  gCellO.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  gCellO.alignment = { horizontal: 'right', vertical: 'middle' };
+  gCellO.numFmt = '"₹" #,##0.00';
+  gCellO.fill = fillSecBanner;
+
+  dataSheet.getRow(currentRow).height = 25;
+};
+
+
+/**
+ * Client-Side ExcelJS Workbook Generator
+ */
+const generateClientExcel = async ({ reportType, reportTitle, filters = {}, records = [], kpis = {} }) => {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Maruti Denim ERP System';
+  workbook.created = new Date();
+
+  const istNow = safeFormatDate(new Date(), 'dd/MM/yyyy, hh:mm a');
+
+  // SHEET 1: Report Summary
+  const summarySheet = workbook.addWorksheet('Report Summary', { views: [{ showGridLines: true }] });
+
+  summarySheet.mergeCells('A1:F1');
+  const titleCell = summarySheet.getCell('A1');
+  titleCell.value = 'MARUTI NANDAN DENIM PVT LTD';
+  titleCell.font = { name: 'Calibri', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
+  titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2A47' } };
+  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  summarySheet.getRow(1).height = 30;
+
+  summarySheet.mergeCells('A2:F2');
+  const subTitleCell = summarySheet.getCell('A2');
+  subTitleCell.value = `${reportTitle.toUpperCase()} - MANAGEMENT MIS REPORT`;
+  subTitleCell.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FF1E293B' } };
+  subTitleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  summarySheet.getRow(2).height = 24;
+
+  summarySheet.addRow([]);
+
+  summarySheet.addRow(['Report Title:', reportTitle]);
+  summarySheet.addRow(['Generated Date & Time (IST):', istNow]);
+  summarySheet.addRow(['Report Period:', `${filters.fromDate || 'Beginning'} to ${filters.toDate || 'Present'}`]);
+  summarySheet.addRow(['Total Records:', records.length]);
+  summarySheet.addRow(['Generated By:', 'Admin System']);
+
+  for (let r = 4; r <= 8; r++) {
+    const row = summarySheet.getRow(r);
+    row.getCell(1).font = { bold: true, color: { argb: 'FF475569' } };
+    row.getCell(2).font = { bold: true, color: { argb: 'FF0F2A47' } };
+  }
+
+  summarySheet.addRow([]);
+
+  summarySheet.addRow(['APPLIED FILTERS SUMMARY']).font = { bold: true, size: 11, color: { argb: 'FF0F2A47' } };
+  const filterKeys = Object.keys(filters).filter(k => filters[k] && filters[k] !== 'All' && k !== 'reportType' && k !== 'page' && k !== 'pageSize');
+  if (filterKeys.length === 0) {
+    summarySheet.addRow(['Filters:', 'None (All Records Included)']);
+  } else {
+    filterKeys.forEach(k => {
+      summarySheet.addRow([`${k}:`, String(filters[k])]);
+    });
+  }
+
+  summarySheet.addRow([]);
+
+  summarySheet.addRow(['KEY PERFORMANCE INDICATORS (KPIs)']).font = { bold: true, size: 11, color: { argb: 'FF0F2A47' } };
+  Object.entries(kpis).forEach(([kpiKey, kpiVal]) => {
+    const label = kpiKey.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+    summarySheet.addRow([label, typeof kpiVal === 'number' ? kpiVal : String(kpiVal)]);
+  });
+
+  summarySheet.getColumn(1).width = 30;
+  summarySheet.getColumn(2).width = 40;
+  summarySheet.getColumn(3).width = 24;
+  summarySheet.getColumn(4).width = 24;
+  summarySheet.getColumn(5).width = 24;
+  summarySheet.getColumn(6).width = 32;
+
+
+  // SHEET 2: Data Sheet
+  if (reportType === 'gate-pass') {
+    buildSectionWiseGatePassSheet(workbook, reportTitle, records);
+    const buffer = await workbook.xlsx.writeBuffer();
+    return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  if (reportType === 'party-summary') {
+    buildSectionWisePartySummarySheet(workbook, reportTitle, records);
+    const buffer = await workbook.xlsx.writeBuffer();
+    return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  if (reportType === 'gate-pass-closure') {
+    buildSectionWiseClosureSheet(workbook, reportTitle, records);
+    const buffer = await workbook.xlsx.writeBuffer();
+    return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  const dataSheetName = (reportTitle || 'Data').substring(0, 30);
+  const dataSheet = workbook.addWorksheet(dataSheetName, { views: [{ state: 'frozen', ySplit: 1, showGridLines: true }] });
+
+  if (!records || records.length === 0) {
+    dataSheet.addRow(['No records found for the selected filters.']).font = { italic: true, color: { argb: 'FF64748B' } };
+    const buffer = await workbook.xlsx.writeBuffer();
+    return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  let columnsConfig = [];
+
+  switch (reportType) {
+    case 'gate-pass':
+      columnsConfig = [
+        { header: 'Sr. No.', key: 'srNo', width: 8, align: 'center' },
+        { header: 'Gate Pass No.', key: 'gatePassNumber', width: 16, align: 'center' },
+        { header: 'Gate Pass Date', key: 'date', width: 14, align: 'center', isDate: true },
+        { header: 'Party / Company Name', key: 'companyName', width: 28, align: 'left' },
+        { header: 'Purpose', key: 'purpose', width: 22, align: 'left' },
+        { header: 'Material Type', key: 'materialType', width: 14, align: 'center' },
+        { header: 'Total Qty', key: 'totalQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Ret. Qty', key: 'returnableQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Rec. Qty', key: 'returnedQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Bal. Qty', key: 'balanceReturnableQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Rate (₹)', key: 'rate', width: 12, align: 'right', numFmt: '"₹" #,##0.00' },
+        { header: 'Taxable Amt (₹)', key: 'taxableAmount', width: 15, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'GST %', key: 'gstPercentage', width: 10, align: 'center', numFmt: '0.0"%"' },
+        { header: 'GST Amt (₹)', key: 'gstAmount', width: 14, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Grand Total (₹)', key: 'grandTotal', width: 16, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'GP Status', key: 'gatePassStatus', width: 14, align: 'center' },
+        { header: 'Return Status', key: 'returnStatus', width: 18, align: 'center' },
+        { header: 'Remarks', key: 'remarks', width: 25, align: 'left' }
+      ];
+      break;
+
+    case 'material-inward':
+      columnsConfig = [
+        { header: 'Sr. No.', key: 'srNo', width: 8, align: 'center' },
+        { header: 'Inward No.', key: 'inwardNumber', width: 16, align: 'center' },
+        { header: 'Inward Date & Time', key: 'inwardDate', width: 18, align: 'center', isDate: true, withTime: true },
+        { header: 'Gate Pass No.', key: 'gatePassNumber', width: 16, align: 'center' },
+        { header: 'Gate Entry No.', key: 'gateEntryNumber', width: 16, align: 'center' },
+        { header: 'Party / Company Name', key: 'partyName', width: 26, align: 'left' },
+        { header: 'Rec. Qty', key: 'receivedQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Rate (₹)', key: 'rate', width: 12, align: 'right', numFmt: '"₹" #,##0.00' },
+        { header: 'Taxable Amt (₹)', key: 'subtotal', width: 15, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'GST %', key: 'gstPercentage', width: 10, align: 'center', numFmt: '0.0"%"' },
+        { header: 'Total GST (₹)', key: 'totalGst', width: 15, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Grand Total (₹)', key: 'grandTotal', width: 16, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Remarks', key: 'remarks', width: 22, align: 'left' }
+      ];
+      break;
+
+    case 'returnable-material':
+    case 'pending-returns':
+      columnsConfig = [
+        { header: 'Sr. No.', key: 'srNo', width: 8, align: 'center' },
+        { header: 'Gate Pass No.', key: 'gatePassNumber', width: 16, align: 'center' },
+        { header: 'Gate Pass Date', key: 'date', width: 14, align: 'center', isDate: true },
+        { header: 'Party / Company Name', key: 'companyName', width: 26, align: 'left' },
+        { header: 'Item Description', key: 'itemName', width: 24, align: 'left' },
+        { header: 'Orig. Qty', key: 'originalQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Ret. Qty', key: 'returnableQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Rec. Qty', key: 'returnedQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Pend. Qty', key: 'pendingQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        ...(reportType === 'pending-returns' ? [{ header: 'Days Pending', key: 'daysPending', width: 14, align: 'right', numFmt: '#,##0' }] : []),
+        { header: 'Rate (₹)', key: 'rate', width: 12, align: 'right', numFmt: '"₹" #,##0.00' },
+        { header: 'Taxable Amt (₹)', key: 'taxableAmount', width: 15, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'GST %', key: 'gstPercentage', width: 10, align: 'center', numFmt: '0.0"%"' },
+        { header: 'GST Amt (₹)', key: 'gstAmount', width: 14, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Grand Total (₹)', key: 'grandTotal', width: 16, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Return Status', key: 'returnStatus', width: 18, align: 'center' },
+        { header: 'Remarks', key: 'remarks', width: 22, align: 'left' }
+      ];
+      break;
+
+    case 'gate-pass-closure':
+      columnsConfig = [
+        { header: 'Sr. No.', key: 'srNo', width: 8, align: 'center' },
+        { header: 'Gate Pass No.', key: 'gatePassNumber', width: 16, align: 'center' },
+        { header: 'Gate Pass Date', key: 'date', width: 14, align: 'center', isDate: true },
+        { header: 'Party / Company Name', key: 'companyName', width: 26, align: 'left' },
+        { header: 'Orig. Returnable Qty', key: 'originalReturnableQuantity', width: 18, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Total Returned Qty', key: 'totalReturnedQuantity', width: 18, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Final Inward No.', key: 'finalInwardNumber', width: 18, align: 'center' },
+        { header: 'Days to Close', key: 'totalDaysToClose', width: 14, align: 'right', numFmt: '#,##0' },
+        { header: 'Rate (₹)', key: 'rate', width: 12, align: 'right', numFmt: '"₹" #,##0.00' },
+        { header: 'Taxable Amt (₹)', key: 'taxableAmount', width: 15, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'GST %', key: 'gstPercentage', width: 10, align: 'center', numFmt: '0.0"%"' },
+        { header: 'GST Amt (₹)', key: 'gstAmount', width: 14, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Grand Total (₹)', key: 'grandTotal', width: 16, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Return Status', key: 'returnStatus', width: 18, align: 'center' }
+      ];
+      break;
+
+    case 'party-summary':
+      columnsConfig = [
+        { header: 'Sr. No.', key: 'srNo', width: 8, align: 'center' },
+        { header: 'Party / Company Name', key: 'partyName', width: 28, align: 'left' },
+        { header: 'Total Gate Passes', key: 'totalGatePasses', width: 16, align: 'right', numFmt: '#,##0', isSum: true },
+        { header: 'Open Passes', key: 'openGatePasses', width: 14, align: 'right', numFmt: '#,##0', isSum: true },
+        { header: 'Closed Passes', key: 'closedGatePasses', width: 14, align: 'right', numFmt: '#,##0', isSum: true },
+        { header: 'Returnable Qty', key: 'totalReturnableQuantity', width: 16, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Returned Qty', key: 'totalReturnedQuantity', width: 16, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Pending Qty', key: 'totalPendingQuantity', width: 16, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Taxable Amt (₹)', key: 'taxableAmount', width: 16, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'GST %', key: 'gstPercentage', width: 10, align: 'center', numFmt: '0.0"%"' },
+        { header: 'GST Amt (₹)', key: 'totalGst', width: 15, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Grand Value (₹)', key: 'totalGrandTotal', width: 18, align: 'right', numFmt: '"₹" #,##0.00', isSum: true }
+      ];
+      break;
+
+    case 'combined':
+    default:
+      columnsConfig = [
+        { header: 'Sr. No.', key: 'srNo', width: 8, align: 'center' },
+        { header: 'Gate Pass No.', key: 'gatePassNumber', width: 16, align: 'center' },
+        { header: 'GP Date', key: 'date', width: 14, align: 'center', isDate: true },
+        { header: 'Party / Company Name', key: 'partyName', width: 26, align: 'left' },
+        { header: 'Item Description', key: 'itemDescription', width: 24, align: 'left' },
+        { header: 'Ret. Qty', key: 'returnableQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Inward No.', key: 'inwardNumber', width: 16, align: 'center' },
+        { header: 'Rec. Qty', key: 'receivedQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Bal. Qty', key: 'balanceQuantity', width: 12, align: 'right', numFmt: '#,##0.00', isSum: true },
+        { header: 'Rate (₹)', key: 'rate', width: 12, align: 'right', numFmt: '"₹" #,##0.00' },
+        { header: 'Taxable Amt (₹)', key: 'taxableAmount', width: 15, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'GST %', key: 'gstPercentage', width: 10, align: 'center', numFmt: '0.0"%"' },
+        { header: 'GST Amt (₹)', key: 'gstAmount', width: 14, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Grand Total (₹)', key: 'grandTotal', width: 16, align: 'right', numFmt: '"₹" #,##0.00', isSum: true },
+        { header: 'Return Status', key: 'returnStatus', width: 18, align: 'center' }
+      ];
+      break;
+  }
+
+  dataSheet.columns = columnsConfig.map(c => ({
+    header: c.header,
+    key: c.key,
+    width: c.width
+  }));
+
+  const headerRow = dataSheet.getRow(1);
+  headerRow.height = 25;
+  headerRow.eachCell((cell, colNumber) => {
+    cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2A47' } };
+    cell.alignment = { horizontal: columnsConfig[colNumber - 1]?.align || 'left', vertical: 'middle' };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF0F2A47' } },
+      left: { style: 'thin', color: { argb: 'FF1E293B' } },
+      bottom: { style: 'medium', color: { argb: 'FF0F2A47' } },
+      right: { style: 'thin', color: { argb: 'FF1E293B' } }
+    };
+  });
+
+  const lastColLetter = String.fromCharCode(64 + columnsConfig.length);
+  dataSheet.autoFilter = `A1:${lastColLetter}1`;
+
+  records.forEach((rec, idx) => {
+    const rowObj = { srNo: idx + 1 };
+    columnsConfig.forEach(col => {
+      if (col.key === 'srNo') return;
+      let val = rec[col.key];
+      if (col.isDate && val) {
+        val = safeFormatDate(val, col.withTime ? 'dd/MM/yyyy, hh:mm a' : 'dd/MM/yyyy');
+      }
+      rowObj[col.key] = val ?? '-';
+    });
+
+    const row = dataSheet.addRow(rowObj);
+    row.height = 20;
+
+    row.eachCell((cell, colNumber) => {
+      const colDef = columnsConfig[colNumber - 1];
+      cell.alignment = { horizontal: colDef?.align || 'left', vertical: 'middle' };
+      if (colDef?.numFmt && typeof cell.value === 'number') {
+        cell.numFmt = colDef.numFmt;
+      }
+      const isEven = (idx + 1) % 2 === 0;
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: isEven ? 'FFF8FAFC' : 'FFFFFFFF' }
+      };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+      };
+    });
+  });
+
+  const totalRowData = { srNo: 'TOTAL' };
+  columnsConfig.forEach(c => {
+    if (c.key === 'srNo') return;
+    if (c.isSum) {
+      totalRowData[c.key] = records.reduce((acc, r) => acc + (Number(r[c.key]) || 0), 0);
+    } else {
+      totalRowData[c.key] = '';
+    }
+  });
+
+  const totalRow = dataSheet.addRow(totalRowData);
+  totalRow.height = 24;
+  totalRow.eachCell((cell, colNumber) => {
+    const colDef = columnsConfig[colNumber - 1];
+    cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF0F2A47' } };
+    cell.alignment = { horizontal: colDef?.align || 'left', vertical: 'middle' };
+    if (colDef?.numFmt && typeof cell.value === 'number') {
+      cell.numFmt = colDef.numFmt;
+    }
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF0F2A47' } },
+      bottom: { style: 'double', color: { argb: 'FF0F2A47' } },
+      left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+      right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+    };
+  });
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+};
