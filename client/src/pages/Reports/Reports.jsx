@@ -4,7 +4,7 @@ import ReportFilters from '../../components/reports/ReportFilters';
 import ReportSummaryCards from '../../components/reports/ReportSummaryCards';
 import ReportTable from '../../components/reports/ReportTable';
 import ReportPreviewModal from '../../components/reports/ReportPreviewModal';
-import { BarChart3, FileSpreadsheet, Layers, Clock, AlertTriangle, CheckCircle, ArrowRightLeft, Building2, Calendar } from 'lucide-react';
+import { BarChart3, FileSpreadsheet, Layers, Clock, AlertTriangle, CheckCircle, ArrowRightLeft, Building2, Calendar, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 const Reports = () => {
@@ -31,6 +31,7 @@ const Reports = () => {
   const [reportData, setReportData] = useState([]);
   const [pagination, setPagination] = useState({});
   const [kpis, setKpis] = useState({});
+  const [lastUpdated, setLastUpdated] = useState(new Date());
 
   const reportTabs = [
     { id: 'gate-pass', label: 'Gate Pass Register', icon: FileSpreadsheet },
@@ -92,6 +93,7 @@ const Reports = () => {
         setReportData(res.data || []);
         setPagination(res.pagination || {});
         setKpis(res.kpis || {});
+        setLastUpdated(new Date());
       } else {
         toast.error(res?.message || 'Failed to fetch report data.');
       }
@@ -152,137 +154,3 @@ const Reports = () => {
   // Excel Workbook Export Handler
   const handleExportExcel = async () => {
     try {
-      setExporting(true);
-      toast.loading('Generating Excel Report...', { id: 'report-export-toast' });
-      
-      const exportParams = { ...filters, reportType: activeTab };
-      delete exportParams.page;
-      delete exportParams.pageSize;
-
-      const response = await reportService.exportExcel(exportParams);
-      
-      const blob = new Blob([response.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      const fromStr = filters.fromDate || 'Start';
-      const toStr = filters.toDate || 'Present';
-      a.download = `MarutiDenim_${activeTab.replace(/-/g, '_')}_Report_${fromStr}_to_${toStr}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
-
-      toast.success('Report downloaded successfully.', { id: 'report-export-toast' });
-    } catch (err) {
-      console.error('Export Excel Error:', err);
-      toast.error('Unable to generate report. Please try again.', { id: 'report-export-toast' });
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  const handleExportPdf = () => {
-    setShowPreviewModal(true);
-  };
-
-  const currentTabLabel = reportTabs.find(t => t.id === activeTab)?.label || 'Executive MIS Report';
-  const isNarrativeReport = activeTab === 'material-inward' || activeTab === 'combined';
-
-  return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title & Header */}
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-brand-navy flex items-center">
-          <BarChart3 size={28} className="mr-2 text-brand-denim flex-shrink-0" />
-          Reports & MIS
-        </h1>
-        <p className="text-slate-500 text-xs sm:text-sm mt-1">
-          Gate Pass & Material Inward Management Reports
-        </p>
-      </div>
-
-      {/* Report Type Tabs */}
-      <div className="border-b border-border-subtle overflow-x-auto">
-        <div className="flex space-x-1 min-w-max pb-1">
-          {reportTabs.map(tab => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  setFilters(prev => ({ ...prev, page: 1 }));
-                }}
-                className={`flex items-center px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-t-lg transition-all border-b-2 ${
-                  isActive 
-                    ? 'bg-brand-navy text-white border-brand-denim shadow-sm' 
-                    : 'text-slate-600 hover:bg-slate-100 border-transparent hover:text-brand-navy'
-                }`}
-              >
-                <Icon size={16} className="mr-2" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Filter Panel */}
-      <ReportFilters
-        activeTab={activeTab}
-        parties={parties}
-        filters={filters}
-        onFilterChange={handleFilterChange}
-        onApply={handleApplyFilters}
-        onReset={handleResetFilters}
-        onExportExcel={handleExportExcel}
-        onExportPdf={handleExportPdf}
-        isExporting={exporting}
-      />
-
-      {/* Sort Narrative Notice */}
-      <div className="flex items-center justify-between bg-slate-50 border border-slate-200 px-4 py-2 rounded-lg text-xs text-slate-600">
-        <div className="flex items-center space-x-2">
-          <Calendar size={14} className="text-brand-denim" />
-          <span>
-            <strong>Sort Sequence:</strong>{' '}
-            {isNarrativeReport 
-              ? 'Sorted Chronologically (Oldest → Newest) for complete transaction narrative.'
-              : 'Sorted Date DESC (Newest First) for management review.'}
-          </span>
-        </div>
-        <span className="font-bold text-brand-navy hidden sm:inline">Read-Only MIS Output</span>
-      </div>
-
-      {/* Summary KPI Cards Bar */}
-      <ReportSummaryCards activeTab={activeTab} kpis={kpis} />
-
-      {/* Data Table */}
-      <ReportTable
-        activeTab={activeTab}
-        records={reportData}
-        pagination={pagination}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
-        isLoading={loading}
-      />
-
-      {/* PDF View Modal */}
-      {showPreviewModal && (
-        <ReportPreviewModal
-          reportType={activeTab}
-          reportTitle={currentTabLabel}
-          filters={filters}
-          records={reportData}
-          kpis={kpis}
-          onClose={() => setShowPreviewModal(false)}
-        />
-      )}
-    </div>
-  );
-};
-
-export default Reports;
