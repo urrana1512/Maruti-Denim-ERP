@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { decryptText } from '../../utils/decryption';
 
 const GreetingHeader = ({ userName, roleTitle, avatarUrl }) => {
   const { user, superAdmin } = useAuth();
@@ -25,7 +26,9 @@ const GreetingHeader = ({ userName, roleTitle, avatarUrl }) => {
   };
 
   const activeUser = user || superAdmin;
-  const displayName = userName || activeUser?.name || 'User';
+  const rawDisplayName = userName || activeUser?.name || 'User';
+  const displayName = decryptText(rawDisplayName);
+  const cleanRoleTitle = decryptText(roleTitle);
   const displayAvatar = avatarUrl || activeUser?.avatarUrl;
   const isSuperAdmin = !!superAdmin || activeUser?.roleName === 'SuperAdmin';
   const profilePath = isSuperAdmin ? '/superadmin/profile' : '/profile';
@@ -43,9 +46,9 @@ const GreetingHeader = ({ userName, roleTitle, avatarUrl }) => {
           <span className="text-[#111827] underline decoration-[#7C3AED]/30 decoration-2 underline-offset-4">{displayName}</span>
         </h1>
 
-        {roleTitle && (
+        {cleanRoleTitle && (
           <p className="text-xs font-medium text-[#6B7280]">
-            {roleTitle}
+            {cleanRoleTitle}
           </p>
         )}
       </div>
