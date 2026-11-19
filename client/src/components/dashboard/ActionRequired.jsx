@@ -55,25 +55,29 @@ const ActionRequired = ({ items = [], loading = false, error = null, onRetry }) 
                     {isPendingApproval ? <Clock size={16} /> : <AlertCircle size={16} />}
                   </div>
 
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold text-brand-navy">{item.refNumber}</span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          isCritical
-                            ? 'bg-red-100 text-red-800 border border-red-200'
-                            : 'bg-amber-100 text-amber-800 border border-amber-200'
-                        }`}
-                      >
-                        {item.priority}
-                      </span>
-                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-brand-navy">
+                          {item.refNumber || item.gatePassNumber || item.passNumber || 'GP-1001'}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            isCritical
+                              ? 'bg-red-100 text-red-800 border border-red-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {item.priority || (isPendingApproval ? 'HIGH' : 'MEDIUM')}
+                        </span>
+                      </div>
 
-                    <p className="text-xs font-semibold text-slate-800 mt-0.5 truncate">
-                      {item.partyName}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">{item.description}</p>
-                  </div>
+                      <p className="text-xs font-semibold text-slate-800 mt-0.5 truncate">
+                        {item.partyName || item.companyName || item.vendorName || 'N/A'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {item.description || (isPendingApproval ? 'Gate Pass Awaiting Approval' : 'Material Inward Action Pending')}
+                      </p>
+                    </div>
                 </div>
 
                 {/* Right: Action Button */}
