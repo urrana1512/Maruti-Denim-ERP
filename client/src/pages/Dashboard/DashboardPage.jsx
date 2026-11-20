@@ -110,3 +110,115 @@ const DashboardPage = () => {
 
   // Format Status Donut segments strictly from real database metrics
   const statusSegments = (data.statusDistribution && data.statusDistribution.length > 0)
+    ? data.statusDistribution.map(s => ({ label: s.name, count: s.value, color: s.color }))
+    : [
+        { label: 'Pending / Open', count: data.summary.pendingGatePasses || 0, color: '#7C3AED' },
+        { label: 'Approved Passes', count: data.summary.approvedGatePasses || 0, color: '#0EA5E9' },
+        { label: 'In Progress / Out', count: Math.round(data.summary.materialCurrentlyOut || 0), color: '#F59E0B' },
+        { label: 'Closed / Returned', count: data.summary.fullyReturnedClosed || 0, color: '#10B981' }
+      ];
+
+  return (
+    <div className="pb-12 min-w-0 max-w-full space-y-6">
+      {/* 1. Page Greeting Header */}
+      <GreetingHeader
+        userName={user?.name}
+        roleTitle={`${user?.roleName || 'Department Staff'}${user?.department ? ` • ${user.department}` : ''}`}
+        onPrimaryAction={handleExportReport}
+        actionLabel="Export Report"
+      />
+
+      {/* 2. Top KPI Cards Row */}
+      <KPICards summary={data.summary} loading={loading} role="employee" />
+
+      {/* 3. Primary GitHub Contribution Activity with Right-Side Date Inspector */}
+      <div className="mb-6">
+        <ActivityHeatmapChart
+          title="Gate Pass Creation & Material Inward Movement Activity"
+          data={[...(data.recentGatePasses || []), ...(data.recentInwards || [])]}
+        />
+      </div>
+
+      {/* 4. Secondary Donut Chart & Action Required */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-5">
+          <StatusDonutChart
+            title="Gate Pass Status Distribution"
+            totalCount={data.summary.totalGatePasses || 0}
+            segments={statusSegments}
+          />
+        </div>
+        <div className="lg:col-span-7">
+          <ActionRequired
+            items={data.actionRequired}
+            loading={loading}
+            error={error}
+            onRetry={() => loadData(false)}
+          />
+        </div>
+      </div>
+
+      {/* 5. Bottom 3-Column List Cards Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <TaskApprovalCard tasks={data.actionRequired} />
+        <ActivityTimelineCard activities={data.recentActivity} />
+        <PendingReturnsCard items={data.overdueReturns} />
+      </div>
+
+      {/* 6. Filter Controls & Quick Actions */}
+      <div className="bg-white border border-[#EBEFF2] rounded-xl p-4 shadow-2xs">
+        <div className="text-xs font-bold text-[#111827] uppercase tracking-wider mb-3">
+          Filter Dashboard & Operations
+        </div>
+        <DashboardFilters filters={filters} onFilterChange={handleFilterChange} />
+        <div className="mt-4 pt-4 border-t border-[#EBEFF2]">
+          <QuickActions />
+        </div>
+      </div>
+
+      {/* 7. Overdue Returns Table */}
+      <OverdueReturnsTable
+        items={data.overdueReturns}
+        loading={loading}
+        error={error}
+        onRetry={loadData}
+      />
+
+      {/* 8. Vendor & Item Analytics */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-5">
+          <VendorAnalytics
+            data={data.vendorAnalytics}
+            loading={loading}
+            error={error}
+            onRetry={loadData}
+          />
+        </div>
+        <div className="lg:col-span-7">
+          <ItemAnalytics
+            data={data.itemAnalytics}
+            loading={loading}
+            error={error}
+            onRetry={loadData}
+          />
+        </div>
+      </div>
+
+      {/* 9. Recent Gate Passes & Inwards */}
+      <RecentGatePasses
+        items={data.recentGatePasses}
+        loading={loading}
+        error={error}
+        onRetry={loadData}
+      />
+      <RecentMaterialInward
+        items={data.recentInwards}
+        loading={loading}
+        error={error}
+        onRetry={loadData}
+      />
+    </div>
+  );
+};
+
+export default DashboardPage;
