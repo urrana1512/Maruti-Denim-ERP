@@ -746,3 +746,376 @@ const SuperAdminDashboardPage = () => {
         </div>
 
         <div className="overflow-x-auto border border-[#EBEFF2] rounded-xl">
+          <table className="min-w-full divide-y divide-[#EBEFF2] text-xs">
+            <thead className="bg-[#F6F8FA] text-[#6B7280] font-bold uppercase text-[10px]">
+              <tr>
+                <th className="px-4 py-3 text-left">Gate Pass No</th>
+                <th className="px-4 py-3 text-left">Company</th>
+                <th className="px-4 py-3 text-left">Date</th>
+                <th className="px-4 py-3 text-left">Party / Vendor</th>
+                <th className="px-4 py-3 text-left">Vehicle No</th>
+                <th className="px-4 py-3 text-left">Type</th>
+                <th className="px-4 py-3 text-left">Status</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-[#EBEFF2] font-medium text-[#111827]">
+              {paginatedGPs.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-[#9CA3AF]">
+                    No matching gate pass records found.
+                  </td>
+                </tr>
+              ) : (
+                paginatedGPs.map((gp) => (
+                  <tr key={`${gp.tenantCode}-${gp._id}`} className="hover:bg-[#F6F8FA]">
+                    <td className="px-4 py-3 font-bold text-[#111827]">{gp.gatePassNumber}</td>
+                    <td className="px-4 py-3 font-semibold">{gp.tenantName || gp.tenantCode}</td>
+                    <td className="px-4 py-3 font-mono">{formatDateStr(gp.createdAt)}</td>
+                    <td className="px-4 py-3 text-[#6B7280]">{gp.partyName || gp.companyName || '-'}</td>
+                    <td className="px-4 py-3 font-mono">{gp.vehicleNumber || '-'}</td>
+                    <td className="px-4 py-3">
+                      <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-slate-100 text-slate-700">
+                        {gp.passType}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">{getStatusBadge(gp.status || gp.returnStatus)}</td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => setSelectedGatePass(gp)}
+                        className="px-2.5 py-1 bg-[#F6F8FA] hover:bg-[#EBEFF2] border border-[#EBEFF2] text-[#111827] font-bold rounded-lg transition-all flex items-center gap-1 ml-auto cursor-pointer"
+                      >
+                        <Eye size={13} /> View Details
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Footer */}
+        {gpTotalPages > 1 && (
+          <div className="flex items-center justify-between text-xs pt-2">
+            <span className="text-[#6B7280]">Page {gpPage} of {gpTotalPages}</span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setGpPage((p) => Math.max(1, p - 1))}
+                disabled={gpPage === 1}
+                className="p-1.5 border rounded-lg disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                onClick={() => setGpPage((p) => Math.min(gpTotalPages, p + 1))}
+                disabled={gpPage === gpTotalPages}
+                className="p-1.5 border rounded-lg disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 8. Recent Inward Activity Table (Section H) */}
+      <div className="bg-white border border-[#EBEFF2] rounded-2xl p-5 shadow-2xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-[#111827] flex items-center gap-2">
+              <ArrowDownLeft size={18} className="text-[#111827]" /> Recent Inward Transactions Stream
+            </h3>
+            <p className="text-xs text-[#6B7280]">Consolidated material inward records</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-48">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
+              <input
+                type="text"
+                placeholder="Search inward, supplier..."
+                value={inwardSearch}
+                onChange={(e) => { setInwardSearch(e.target.value); setInwardPage(1); }}
+                className="w-full pl-8 pr-3 py-1.5 bg-[#F6F8FA] border border-[#EBEFF2] rounded-xl text-xs focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-[#EBEFF2] rounded-xl">
+          <table className="min-w-full divide-y divide-[#EBEFF2] text-xs">
+            <thead className="bg-[#F6F8FA] text-[#6B7280] font-bold uppercase text-[10px]">
+              <tr>
+                <th className="px-4 py-3 text-left">Inward Entry No</th>
+                <th className="px-4 py-3 text-left">Company</th>
+                <th className="px-4 py-3 text-left">Gate Pass Ref</th>
+                <th className="px-4 py-3 text-left">Supplier / Party</th>
+                <th className="px-4 py-3 text-left">Challan / Invoice</th>
+                <th className="px-4 py-3 text-left">Entry Date</th>
+                <th className="px-4 py-3 text-left">Received Qty</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-[#EBEFF2] font-medium text-[#111827]">
+              {paginatedInwards.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-[#9CA3AF]">
+                    No recent material inward records found.
+                  </td>
+                </tr>
+              ) : (
+                paginatedInwards.map((mi) => (
+                  <tr key={`${mi.tenantCode}-${mi._id}`} className="hover:bg-[#F6F8FA]">
+                    <td className="px-4 py-3 font-bold text-[#111827]">{mi.inwardNumber || '-'}</td>
+                    <td className="px-4 py-3 font-semibold">{mi.tenantName || mi.tenantCode}</td>
+                    <td className="px-4 py-3 font-bold text-[#111827]">{mi.gatePassNumber}</td>
+                    <td className="px-4 py-3 text-[#6B7280]">{mi.supplierName || mi.companyName || '-'}</td>
+                    <td className="px-4 py-3 font-mono">{mi.challanNo || '-'}</td>
+                    <td className="px-4 py-3 font-mono">{formatDateStr(mi.entryDate || mi.createdAt)}</td>
+                    <td className="px-4 py-3 font-bold text-teal-700">{mi.totalQuantityReceived || '-'}</td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        onClick={() => setSelectedInward(mi)}
+                        className="px-2.5 py-1 bg-[#F6F8FA] hover:bg-[#EBEFF2] border border-[#EBEFF2] text-[#111827] font-bold rounded-lg transition-all flex items-center gap-1 ml-auto cursor-pointer"
+                      >
+                        <Eye size={13} /> View Details
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Footer */}
+        {inwardTotalPages > 1 && (
+          <div className="flex items-center justify-between text-xs pt-2">
+            <span className="text-[#6B7280]">Page {inwardPage} of {inwardTotalPages}</span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setInwardPage((p) => Math.max(1, p - 1))}
+                disabled={inwardPage === 1}
+                className="p-1.5 border rounded-lg disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                onClick={() => setInwardPage((p) => Math.min(inwardTotalPages, p + 1))}
+                disabled={inwardPage === inwardTotalPages}
+                className="p-1.5 border rounded-lg disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 9. Global Audit Log & System Alerts (Sections J & K) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Global Security Audit Feed */}
+        <div className="bg-white border border-[#EBEFF2] rounded-2xl p-5 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="text-xs font-bold text-[#111827] uppercase tracking-wider flex items-center gap-1.5">
+                <Activity size={15} className="text-[#111827]" /> Group System Audit Stream
+              </h4>
+              <p className="text-[11px] text-[#6B7280]">Live operational & security logs across databases</p>
+            </div>
+            <Link to="/superadmin/audit-logs" className="text-xs font-bold text-[#111827] hover:underline">
+              All Audit Logs →
+            </Link>
+          </div>
+
+          <div className="space-y-2">
+            {recentLogs.length === 0 ? (
+              <p className="text-xs text-[#9CA3AF] py-6 text-center">No system events logged recently.</p>
+            ) : (
+              recentLogs.slice(0, 6).map((log) => (
+                <div key={log._id} className="p-2.5 bg-[#F6F8FA] border border-[#EBEFF2] rounded-xl flex items-center justify-between text-xs">
+                  <div>
+                    <span className="font-bold text-[#111827]">{log.userName || 'User'}</span>
+                    <span className="text-[#6B7280] ml-2 text-[11px]">{log.action}</span>
+                    <p className="text-[10px] text-[#9CA3AF] mt-0.5">{log.tenantName || 'Platform'}</p>
+                  </div>
+                  <span className="text-[10px] text-[#9CA3AF] font-mono">
+                    {log.createdAt ? new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        {/* System Alerts & Operational Exceptions */}
+        <div className="bg-white border border-[#EBEFF2] rounded-2xl p-5 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="text-xs font-bold text-[#111827] uppercase tracking-wider flex items-center gap-1.5">
+                <AlertTriangle size={15} className="text-amber-500" /> Platform Operational Alerts
+              </h4>
+              <p className="text-[11px] text-[#6B7280]">Active system exceptions and monitoring alerts</p>
+            </div>
+            <Link to="/superadmin/alerts" className="text-xs font-bold text-[#111827] hover:underline">
+              View All Alerts →
+            </Link>
+          </div>
+
+          <div className="space-y-2">
+            {alerts.length === 0 ? (
+              <div className="p-6 text-center text-xs text-emerald-700 bg-emerald-50 rounded-xl border border-emerald-200 font-semibold">
+                <Check className="mx-auto mb-1" size={20} />
+                All tenant databases and operations are running smoothly with no active alerts!
+              </div>
+            ) : (
+              alerts.map((alt) => (
+                <div
+                  key={alt.id}
+                  className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
+                    alt.severity === 'danger'
+                      ? 'bg-rose-50 border-rose-200 text-rose-900'
+                      : alt.severity === 'warning'
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-blue-50 border-blue-200 text-blue-900'
+                  }`}
+                >
+                  <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <span className="font-bold block">{alt.title}</span>
+                    <p className="text-[11px] mt-0.5">{alt.message}</p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* READ-ONLY GATE PASS INSPECTION MODAL */}
+      {selectedGatePass && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-[#EBEFF2]">
+            <div className="flex items-center justify-between border-b border-[#EBEFF2] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#111827]">Gate Pass Inspection (Read-Only)</h3>
+                <span className="text-xs text-[#6B7280]">{selectedGatePass.gatePassNumber}</span>
+              </div>
+              <button onClick={() => setSelectedGatePass(null)} className="text-[#9CA3AF] hover:text-[#111827]">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Owning Company</span>
+                  <p className="font-bold text-[#111827] mt-0.5">{selectedGatePass.tenantName || selectedGatePass.companyName}</p>
+                </div>
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Pass Type</span>
+                  <p className="font-bold text-[#111827] mt-0.5">{selectedGatePass.passType}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Party / Vendor Name</span>
+                  <p className="font-bold text-[#111827] mt-0.5">{selectedGatePass.partyName || selectedGatePass.companyName || '-'}</p>
+                </div>
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Vehicle Number</span>
+                  <p className="font-bold text-[#111827] font-mono mt-0.5">{selectedGatePass.vehicleNumber || '-'}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Created By</span>
+                  <p className="font-bold text-[#111827] mt-0.5">{selectedGatePass.createdBy || 'Staff'}</p>
+                </div>
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Current Status</span>
+                  <div className="mt-0.5">{getStatusBadge(selectedGatePass.status || selectedGatePass.returnStatus)}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[#EBEFF2]">
+              <button
+                onClick={() => setSelectedGatePass(null)}
+                className="px-4 py-2 bg-[#111827] text-white font-bold rounded-xl text-xs"
+              >
+                Close Inspection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* READ-ONLY INWARD ENTRY INSPECTION MODAL */}
+      {selectedInward && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-[#EBEFF2]">
+            <div className="flex items-center justify-between border-b border-[#EBEFF2] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#111827]">Inward Transaction Inspection (Read-Only)</h3>
+                <span className="text-xs text-[#6B7280]">{selectedInward.inwardNumber || 'Inward Entry'}</span>
+              </div>
+              <button onClick={() => setSelectedInward(null)} className="text-[#9CA3AF] hover:text-[#111827]">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Company</span>
+                  <p className="font-bold text-[#111827] mt-0.5">{selectedInward.tenantName || selectedInward.companyName}</p>
+                </div>
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Gate Pass Ref</span>
+                  <p className="font-bold text-[#111827] mt-0.5">{selectedInward.gatePassNumber}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Supplier / Vendor</span>
+                  <p className="font-bold text-[#111827] mt-0.5">{selectedInward.supplierName || '-'}</p>
+                </div>
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Challan / Invoice No</span>
+                  <p className="font-bold text-[#111827] font-mono mt-0.5">{selectedInward.challanNo || '-'}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Total Qty Received</span>
+                  <p className="font-bold text-teal-700 text-sm mt-0.5">{selectedInward.totalQuantityReceived || '-'}</p>
+                </div>
+                <div className="p-3 bg-[#F6F8FA] rounded-xl">
+                  <span className="text-[10px] text-[#6B7280] font-bold uppercase">Entry Date</span>
+                  <p className="font-bold text-[#111827] font-mono mt-0.5">{formatDateStr(selectedInward.entryDate || selectedInward.createdAt)}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[#EBEFF2]">
+              <button
+                onClick={() => setSelectedInward(null)}
+                className="px-4 py-2 bg-[#111827] text-white font-bold rounded-xl text-xs"
+              >
+                Close Inspection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default SuperAdminDashboardPage;
