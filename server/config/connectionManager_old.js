@@ -78,3 +78,82 @@ function getSuperAdminModels() {
   const conn = getSuperAdminConnection();
   superAdminModels = {
     Company: conn.models.Company || conn.model('Company', companySchema),
+    SuperAdminUser: conn.models.SuperAdminUser || conn.model('SuperAdminUser', superAdminUserSchema),
+    SuperAdminAuditLog: conn.models.SuperAdminAuditLog || conn.model('SuperAdminAuditLog', superAdminAuditLogSchema),
+    SuperAdminNotification: conn.models.SuperAdminNotification || conn.model('SuperAdminNotification', superAdminNotificationSchema)
+  };
+  return superAdminModels;
+}
+
+/**
+ * Get or create connection to a tenant database
+ */
+function getTenantConnection(companyCode, customDbName = null) {
+  const code = (companyCode || 'maruti_nandan').toLowerCase().trim();
+  const dbName = customDbName || DEFAULT_COMPANY_DB_MAP[code] || `${code}_db`;
+
+  if (tenantConnections[code] && tenantConnections[code].readyState === 1) {
+    return tenantConnections[code];
+  }
+
+  const uri = getDatabaseUri(dbName);
+  const conn = mongoose.createConnection(uri, { serverSelectionTimeoutMS: 5000 });
+
+  conn.on('error', (err) => {
+    console.error(`[ConnectionManager] Tenant DB error (${code}): ${err.message}`);
+  });
+
+  tenantConnections[code] = conn;
+  return conn;
+}
+
+/**
+ * Get tenant-scoped Mongoose models compiled on tenant database connection
+ */
+function getTenantModels(companyCode, customDbName = null) {
+  const code = (companyCode || 'maruti_nandan').toLowerCase().trim();
+  
+  if (tenantModelCache[code]) {
+    return tenantModelCache[code];
+  }
+
+  const conn = getTenantConnection(code, customDbName);
+
+  const models = {
+    User: conn.models.User || conn.model('User', User.schema),
+    Role: conn.models.Role || conn.model('Role', Role.schema),
+    GatePass: conn.models.GatePass || conn.model('GatePass', GatePass.schema),
+    MaterialInward: conn.models.MaterialInward || conn.model('MaterialInward', MaterialInward.schema),
+    Otp: conn.models.Otp || conn.model('Otp', Otp.schema),
+    AuditLog: conn.models.AuditLog || conn.model('AuditLog', AuditLog.schema),
+    Notification: conn.models.Notification || conn.model('Notification', Notification.schema),
+    ItemMaster: conn.models.ItemMaster || conn.model('ItemMaster', ItemMaster.schema),
+    VendorMaster: conn.models.VendorMaster || conn.model('VendorMaster', VendorMaster.schema),
+    MasterDataAudit: conn.models.MasterDataAudit || conn.model('MasterDataAudit', MasterDataAudit.schema),
+    GatePassAudit: conn.models.GatePassAudit || conn.model('GatePassAudit', GatePassAudit.schema)
+  };
+
+  tenantModelCache[code] = models;
+  return models;
+}
+
+/**
+ * Helper to resolve models from Express req or fallback
+ */
+function resolveModels(req) {
+  if (req && req.tenantModels) {
+    return req.tenantModels;
+  }
+  const rawCode = req?.companyCode || req?.user?.companyCode || req?.body?.companyCode || req?.headers?.['x-company-code'] || 'maruti_nandan';
+  const companyCode = String(rawCode).toLowerCase().trim();
+  return getTenantModels(companyCode);
+}
+
+module.exports = {
+  getSuperAdminConnection,
+  getSuperAdminModels,
+  getTenantConnection,
+  getTenantModels,
+  resolveModels,
+  DEFAULT_COMPANY_DB_MAP
+};
