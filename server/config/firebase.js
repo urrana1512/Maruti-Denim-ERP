@@ -97,3 +97,101 @@ const firestoreWrapper = {
   /**
    * Get Single Document
    */
+  getDoc: async (collectionPath, docId) => {
+    if (isRealFirebase && dbMode === 'rtdb' && rtdb) {
+      const ref = rtdb.ref(`${collectionPath}/${docId}`);
+      const snap = await ref.once('value');
+      if (!snap.exists()) return null;
+      const rawData = snap.val();
+      return decryptData({ _id: docId, id: docId, ...rawData });
+    } else if (isRealFirebase && dbMode === 'firestore' && firestoreDb) {
+      const snap = await firestoreDb.collection(collectionPath).doc(docId).get();
+      if (!snap.exists) return null;
+      return decryptData({ _id: snap.id, id: snap.id, ...snap.data() });
+    } else {
+      const path = getDocPath(collectionPath, docId);
+      const item = memoryStore[path];
+      if (!item) return null;
+      return decryptData(item);
+    }
+  },
+
+  /**
+   * Query Collection
+   */
+  getCollection: async (collectionPath, filters = {}) => {
+    if (isRealFirebase && dbMode === 'rtdb' && rtdb) {
+      const ref = rtdb.ref(collectionPath);
+      const snap = await ref.once('value');
+      if (!snap.exists()) return [];
+      const rawObj = snap.val() || {};
+      const results = [];
+      for (const [id, rawData] of Object.entries(rawObj)) {
+        if (typeof rawData !== 'object' || rawData === null) continue;
+        const decrypted = decryptData({ _id: id, id, ...rawData });
+        let match = true;
+        for (const [k, v] of Object.entries(filters)) {
+          if (v !== undefined && v !== null && v !== 'ALL') {
+            if (decrypted[k] !== v) {
+              match = false;
+              break;
+            }
+          }
+        }
+        if (match) results.push(decrypted);
+      }
+      return results;
+    } else if (isRealFirebase && dbMode === 'firestore' && firestoreDb) {
+      let query = firestoreDb.collection(collectionPath);
+      for (const [key, value] of Object.entries(filters)) {
+        if (value !== undefined && value !== null && value !== 'ALL') {
+          query = query.where(key, '==', value);
+        }
+      }
+      const snap = await query.get();
+      return snap.docs.map(doc => decryptData({ _id: doc.id, id: doc.id, ...doc.data() }));
+    } else {
+      const results = [];
+      const prefix = `${collectionPath}/`;
+      for (const [path, data] of Object.entries(memoryStore)) {
+        if (path.startsWith(prefix) && path.split('/').length === collectionPath.split('/').length + 1) {
+          const decrypted = decryptData(data);
+          let match = true;
+          for (const [k, v] of Object.entries(filters)) {
+            if (v !== undefined && v !== null && v !== 'ALL' && decrypted[k] !== v) {
+              match = false;
+              break;
+            }
+          }
+          if (match) results.push(decrypted);
+        }
+      }
+      return results;
+    }
+  },
+
+  /**
+   * Delete Document
+   */
+  deleteDoc: async (collectionPath, docId) => {
+    if (isRealFirebase && dbMode === 'rtdb' && rtdb) {
+      await rtdb.ref(`${collectionPath}/${docId}`).remove();
+    } else if (isRealFirebase && dbMode === 'firestore' && firestoreDb) {
+      await firestoreDb.collection(collectionPath).doc(docId).delete();
+    } else {
+      const path = getDocPath(collectionPath, docId);
+      delete memoryStore[path];
+    }
+    return true;
+  },
+
+  /**
+   * Get Subcollection path for Tenant Isolation
+   */
+  getTenantCollectionPath: (companyCode, subCollection) => {
+    const code = (companyCode || 'maruti_nandan').toLowerCase().trim();
+    return `companies/${code}/${subCollection}`;
+  }
+};
+
+module.exports = firestoreWrapper;
