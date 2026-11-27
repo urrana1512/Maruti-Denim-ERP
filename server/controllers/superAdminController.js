@@ -573,3 +573,578 @@ exports.getCompanies = async (req, res) => {
             tenantModels.GatePass.countDocuments(),
             tenantModels.GatePass.countDocuments({ status: 'active' }),
             tenantModels.User.countDocuments({ status: 'PENDING_APPROVAL' })
+          ]);
+          return {
+            ...comp.toObject(),
+            usersCount,
+            gatePassesCount: gpCount,
+            activeGatePasses: activeGp,
+            pendingApprovals,
+            isAvailable: true
+          };
+        } catch (e) {
+          return {
+            ...comp.toObject(),
+            usersCount: 0,
+            gatePassesCount: 0,
+            activeGatePasses: 0,
+            pendingApprovals: 0,
+            isAvailable: false
+          };
+        }
+      })
+    );
+
+    res.status(200).json({
+      success: true,
+      count: enrichedCompanies.length,
+      total,
+      pages: Math.ceil(total / limitNum) || 1,
+      currentPage: pageNum,
+      companies: enrichedCompanies
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Error loading companies list.', error: error.message });
+  }
+};
+
+/**
+ * @desc Get Single Company Telemetry & Read-Only Inspection Details
+ * @route GET /api/superadmin/companies/:code/details
+ */
+exports.getCompanyDetails = async (req, res) => {
+  try {
+    const { code } = req.params;
+    const { Company } = getSuperAdminModels();
+    const cleanCode = String(code).toLowerCase().trim();
+
+    const company = await Company.findOne({ code: cleanCode });
+    if (!company) {
+      return res.status(404).json({ success: false, message: 'Company not found.' });
+    }
+
+    let tenantData = {
+      isAvailable: false,
+      usersCount: 0,
+      gatePassesCount: 0,
+      activeGatePasses: 0,
+      pendingReturnable: 0,
+      closedGatePasses: 0,
+      inwardCount: 0,
+      pendingApprovals: 0,
+      recentGatePasses: [],
+      recentLogs: [],
+      usersList: []
+    };
+
+    try {
+      const tenantModels = getTenantModels(cleanCode, company.dbName);
+      const [uCount, gpCount, gpActive, gpPendingReturn, gpClosed, miCount, uPending, recentGPs, recentLogs, usersSample] = await Promise.all([
+        tenantModels.User.countDocuments(),
+        tenantModels.GatePass.countDocuments(),
+        tenantModels.GatePass.countDocuments({ status: 'active' }),
+        tenantModels.GatePass.countDocuments({ returnStatus: 'PENDING' }),
+        tenantModels.GatePass.countDocuments({ $or: [{ status: 'closed' }, { returnStatus: 'FULLY_RETURNED' }] }),
+        tenantModels.MaterialInward.countDocuments(),
+        tenantModels.User.countDocuments({ status: 'PENDING_APPROVAL' }),
+        tenantModels.GatePass.find({}).sort({ createdAt: -1 }).limit(10).lean(),
+        tenantModels.AuditLog.find({}).sort({ createdAt: -1 }).limit(10).lean(),
+        tenantModels.User.find({}).select('name email phone designation roleName status createdAt').limit(10).lean()
+      ]);
+
+      // Mask user list PII in telemetry view
+      const maskedUsers = usersSample.map(u => ({
+        ...u,
+        email: maskEmail(u.email),
+        phone: maskPhone(u.phone)
+      }));
+
+      tenantData = {
+        isAvailable: true,
+        usersCount: uCount,
+        gatePassesCount: gpCount,
+        activeGatePasses: gpActive,
+        pendingReturnable: gpPendingReturn,
+        closedGatePasses: gpClosed,
+        inwardCount: miCount,
+        pendingApprovals: uPending,
+        recentGatePasses: recentGPs,
+        recentLogs: recentLogs,
+        usersList: maskedUsers
+      };
+    } catch (err) {
+      console.warn(`[CompanyDetails Warning] DB error for ${cleanCode}: ${err.message}`);
+    }
+
+    res.status(200).json({
+      success: true,
+      company,
+      telemetry: tenantData
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error loading company details.', error: error.message });
+  }
+};
+
+/**
+ * @desc Provision New Company
+ * @route POST /api/superadmin/companies
+ */
+exports.createCompany = async (req, res) => {
+  try {
+    const { name, code, address, gstNo, adminName, adminEmail, adminPassword } = req.body;
+
+    if (!name || !code) {
+      return res.status(400).json({ success: false, message: 'Company Name and Code are required.' });
+    }
+
+    const { Company, SuperAdminAuditLog } = getSuperAdminModels();
+    const cleanCode = String(code).toLowerCase().trim().replace(/[^a-z0-9_]/g, '_');
+    const dbName = `${cleanCode}_db`;
+
+    const existing = await Company.findOne({ $or: [{ code: cleanCode }, { dbName }] });
+    if (existing) {
+      return res.status(400).json({ success: false, message: 'A company with this code or database already exists.' });
+    }
+
+    const company = await Company.create({
+      name: String(name).trim(),
+      code: cleanCode,
+      address: address || '',
+      gstNo: gstNo || '',
+      dbName,
+      status: 'ACTIVE',
+      adminName: adminName || 'Company Admin',
+      adminEmail: adminEmail || `admin@${cleanCode}.com`,
+      logoUrl: '/Maruti%20denim%20logo.png'
+    });
+
+    // Provision tenant DB
+    const tenantModels = getTenantModels(cleanCode, dbName);
+
+    // Seed default Admin role
+    let adminRole = await tenantModels.Role.findOne({ code: 'admin' });
+    if (!adminRole) {
+      adminRole = await tenantModels.Role.create({
+        name: 'Admin',
+        code: 'admin',
+        description: 'Full enterprise admin access for company',
+        permissions: ['admin_access', 'user_management', 'gate_pass_read', 'gate_pass_create', 'gate_pass_approve', 'gate_pass_close', 'material_inward_read', 'reports_view', 'master_data_manage'],
+        isSystemRole: true,
+        status: 'ACTIVE'
+      });
+    }
+
+    // Seed company Admin user account
+    const initialAdminEmail = String(adminEmail || `admin@${cleanCode}.com`).toLowerCase().trim();
+    let companyAdmin = await tenantModels.User.findOne({ email: initialAdminEmail });
+    if (!companyAdmin) {
+      companyAdmin = await tenantModels.User.create({
+        name: adminName || `${company.name} Admin`,
+        email: initialAdminEmail,
+        phone: '9876543210',
+        department: 'Admin',
+        designation: 'Company Administrator',
+        password: adminPassword || process.env.ADMIN_DEFAULT_PASSWORD || '',
+        role: adminRole._id,
+        roleName: 'Admin',
+        status: 'APPROVED',
+        isEmailVerified: true,
+        emailVerifiedAt: new Date(),
+        approvedAt: new Date(),
+        approvedBy: 'Super Admin Provisioning'
+      });
+    }
+
+    await SuperAdminAuditLog.create({
+      userId: req.superAdmin._id.toString(),
+      userName: req.superAdmin.name,
+      userEmail: req.superAdmin.email,
+      action: 'COMPANY_PROVISIONED',
+      module: 'COMPANY',
+      companyCode: cleanCode,
+      details: { name: company.name, dbName, adminEmail: initialAdminEmail },
+      ipAddress: req.ip || req.connection?.remoteAddress
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Company '${company.name}' provisioned successfully! Tenant database '${dbName}' created.`,
+      company
+    });
+  } catch (error) {
+    console.error('Error provisioning company:', error);
+    res.status(500).json({ success: false, message: 'Server error provisioning company.', error: error.message });
+  }
+};
+
+/**
+ * @desc Toggle Company Status with Sensitive Action Re-Authentication
+ * @route PATCH /api/superadmin/companies/:code/status
+ */
+exports.toggleCompanyStatus = async (req, res) => {
+  try {
+    const { code } = req.params;
+    const { status, confirmPassword, reason } = req.body;
+
+    if (!confirmPassword) {
+      return res.status(400).json({ success: false, message: 'Password confirmation is required for sensitive administrative actions.' });
+    }
+
+    const { Company, SuperAdminUser, SuperAdminAuditLog } = getSuperAdminModels();
+    const superAdmin = await SuperAdminUser.findById(req.superAdmin._id).select('+password');
+
+    const isMatch = await superAdmin.matchPassword(confirmPassword);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, message: 'Invalid password. Security re-authentication failed.' });
+    }
+
+    const cleanCode = String(code).toLowerCase().trim();
+    const company = await Company.findOne({ code: cleanCode });
+    if (!company) {
+      return res.status(404).json({ success: false, message: 'Company record not found.' });
+    }
+
+    const newStatus = status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    company.status = newStatus;
+    await company.save();
+
+    await SuperAdminAuditLog.create({
+      userId: req.superAdmin._id.toString(),
+      userName: req.superAdmin.name,
+      userEmail: req.superAdmin.email,
+      action: newStatus === 'ACTIVE' ? 'COMPANY_ACTIVATED' : 'COMPANY_DEACTIVATED',
+      module: 'COMPANY',
+      companyCode: cleanCode,
+      details: { companyName: company.name, newStatus, reason: reason || 'Super Admin action' },
+      ipAddress: req.ip || req.connection?.remoteAddress
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Company '${company.name}' status changed to ${newStatus}.`,
+      company
+    });
+  } catch (error) {
+    console.error('Toggle company status error:', error);
+    res.status(500).json({ success: false, message: 'Server error updating company status.' });
+  }
+};
+
+// =========================================================================
+// 4. CONSOLIDATED GATE PASSES & INWARDS
+// =========================================================================
+
+/**
+ * @desc Get Consolidated Gate Passes across Companies
+ * @route GET /api/superadmin/gate-passes
+ */
+exports.getConsolidatedGatePasses = async (req, res) => {
+  try {
+    const { companyCode = 'ALL', status = 'ALL', passType = 'ALL', search = '', page = 1, limit = 20 } = req.query;
+    const { Company } = getSuperAdminModels();
+
+    let companyQuery = {};
+    if (companyCode && companyCode.toUpperCase() !== 'ALL') {
+      companyQuery.code = companyCode.toLowerCase().trim();
+    }
+
+    const companies = await Company.find(companyQuery);
+
+    let allGatePasses = [];
+
+    await Promise.all(
+      companies.map(async (comp) => {
+        try {
+          const tenantModels = getTenantModels(comp.code, comp.dbName);
+          const query = {};
+
+          if (status && status.toUpperCase() !== 'ALL') {
+            query.status = status.toLowerCase();
+          }
+
+          if (passType && passType.toUpperCase() !== 'ALL') {
+            query.passType = passType.toUpperCase();
+          }
+
+          if (search && search.trim()) {
+            const regex = new RegExp(search.trim(), 'i');
+            query.$or = [
+              { gatePassNumber: regex },
+              { companyName: regex },
+              { createdBy: regex },
+              { vehicleNumber: regex }
+            ];
+          }
+
+          const passes = await tenantModels.GatePass.find(query).sort({ createdAt: -1 }).lean();
+
+          passes.forEach(gp => {
+            allGatePasses.push({
+              ...gp,
+              companyCode: comp.code,
+              companyTitle: comp.name
+            });
+          });
+        } catch (e) {
+          console.warn(`[Consolidated GatePasses Warning] Failed loading ${comp.code}: ${e.message}`);
+        }
+      })
+    );
+
+    // Sort combined gate passes by creation date descending
+    allGatePasses.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    const pageNum = parseInt(page, 10) || 1;
+    const limitNum = parseInt(limit, 10) || 20;
+    const skip = (pageNum - 1) * limitNum;
+
+    const paginatedPasses = allGatePasses.slice(skip, skip + limitNum);
+    const total = allGatePasses.length;
+
+    res.status(200).json({
+      success: true,
+      count: paginatedPasses.length,
+      total,
+      pages: Math.ceil(total / limitNum) || 1,
+      currentPage: pageNum,
+      gatePasses: paginatedPasses
+    });
+  } catch (error) {
+    console.error('Error fetching consolidated gate passes:', error);
+    res.status(500).json({ success: false, message: 'Server error loading gate passes.', error: error.message });
+  }
+};
+
+/**
+ * @desc Get Consolidated Inward & Returnables across Companies
+ * @route GET /api/superadmin/inward-returnables
+ */
+exports.getConsolidatedInwardReturnables = async (req, res) => {
+  try {
+    const { companyCode = 'ALL', returnStatus = 'ALL', search = '', page = 1, limit = 20 } = req.query;
+    const { Company } = getSuperAdminModels();
+
+    let companyQuery = {};
+    if (companyCode && companyCode.toUpperCase() !== 'ALL') {
+      companyQuery.code = companyCode.toLowerCase().trim();
+    }
+
+    const companies = await Company.find(companyQuery);
+    let allRecords = [];
+
+    await Promise.all(
+      companies.map(async (comp) => {
+        try {
+          const tenantModels = getTenantModels(comp.code, comp.dbName);
+          const query = { passType: 'RETURNABLE' };
+
+          if (returnStatus && returnStatus.toUpperCase() !== 'ALL') {
+            query.returnStatus = returnStatus.toUpperCase();
+          }
+
+          if (search && search.trim()) {
+            const regex = new RegExp(search.trim(), 'i');
+            query.$or = [
+              { gatePassNumber: regex },
+              { companyName: regex },
+              { createdBy: regex }
+            ];
+          }
+
+          const passes = await tenantModels.GatePass.find(query).sort({ createdAt: -1 }).lean();
+
+          passes.forEach(gp => {
+            allRecords.push({
+              ...gp,
+              companyCode: comp.code,
+              companyTitle: comp.name
+            });
+          });
+        } catch (e) {
+          console.warn(`[Consolidated Inwards Warning] Failed loading ${comp.code}: ${e.message}`);
+        }
+      })
+    );
+
+    allRecords.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    const pageNum = parseInt(page, 10) || 1;
+    const limitNum = parseInt(limit, 10) || 20;
+    const skip = (pageNum - 1) * limitNum;
+
+    const paginatedRecords = allRecords.slice(skip, skip + limitNum);
+    const total = allRecords.length;
+
+    res.status(200).json({
+      success: true,
+      count: paginatedRecords.length,
+      total,
+      pages: Math.ceil(total / limitNum) || 1,
+      currentPage: pageNum,
+      inwardReturnables: paginatedRecords
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error loading inward/returnables.', error: error.message });
+  }
+};
+
+// =========================================================================
+// 5. USER & COMPANY ADMIN MONITORING (PII MINIMIZED)
+// =========================================================================
+
+/**
+ * @desc Get Consolidated Users across Companies (PII Masked in List View)
+ * @route GET /api/superadmin/users
+ */
+exports.getConsolidatedUsers = async (req, res) => {
+  try {
+    const { companyCode = 'ALL', role = 'ALL', status = 'ALL', search = '', page = 1, limit = 20 } = req.query;
+    const { Company } = getSuperAdminModels();
+
+    let companyQuery = {};
+    if (companyCode && companyCode.toUpperCase() !== 'ALL') {
+      companyQuery.code = companyCode.toLowerCase().trim();
+    }
+
+    const companies = await Company.find(companyQuery);
+    let allUsers = [];
+
+    await Promise.all(
+      companies.map(async (comp) => {
+        try {
+          const tenantModels = getTenantModels(comp.code, comp.dbName);
+          const query = {};
+
+          if (status && status.toUpperCase() !== 'ALL') {
+            query.status = status.toUpperCase();
+          }
+
+          if (role && role.toUpperCase() !== 'ALL') {
+            query.roleName = role;
+          }
+
+          if (search && search.trim()) {
+            const regex = new RegExp(search.trim(), 'i');
+            query.$or = [
+              { name: regex },
+              { email: regex },
+              { phone: regex },
+              { designation: regex }
+            ];
+          }
+
+          const users = await tenantModels.User.find(query).select('-password').sort({ createdAt: -1 }).lean();
+
+          users.forEach(u => {
+            allUsers.push({
+              _id: u._id,
+              name: u.name,
+              emailMasked: maskEmail(u.email),
+              phoneMasked: maskPhone(u.phone),
+              department: u.department,
+              designation: u.designation,
+              roleName: u.roleName,
+              status: u.status,
+              createdAt: u.createdAt,
+              lastLoginAt: u.lastLoginAt,
+              companyCode: comp.code,
+              companyTitle: comp.name
+            });
+          });
+        } catch (e) {
+          console.warn(`[Consolidated Users Warning] Failed loading ${comp.code}: ${e.message}`);
+        }
+      })
+    );
+
+    allUsers.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    const pageNum = parseInt(page, 10) || 1;
+    const limitNum = parseInt(limit, 10) || 20;
+    const skip = (pageNum - 1) * limitNum;
+
+    const paginatedUsers = allUsers.slice(skip, skip + limitNum);
+    const total = allUsers.length;
+
+    res.status(200).json({
+      success: true,
+      count: paginatedUsers.length,
+      total,
+      pages: Math.ceil(total / limitNum) || 1,
+      currentPage: pageNum,
+      users: paginatedUsers
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Server error loading users.', error: error.message });
+  }
+};
+
+/**
+ * @desc Get Unmasked User Detail Inspection View (With Audit Entry Logging)
+ * @route GET /api/superadmin/users/:companyCode/:userId
+ */
+exports.getUserDetails = async (req, res) => {
+  try {
+    const { companyCode, userId } = req.params;
+    const { Company, SuperAdminAuditLog } = getSuperAdminModels();
+    const cleanCode = String(companyCode).toLowerCase().trim();
+
+    const company = await Company.findOne({ code: cleanCode });
+    if (!company) {
+      return res.status(404).json({ success: false, message: 'Company not found.' });
+    }
+
+    const tenantModels = getTenantModels(cleanCode, company.dbName);
+    const user = await tenantModels.User.findById(userId).select('-password').populate('role');
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found in tenant database.' });
+    }
+
+    // Log PII inspection audit log
+    await SuperAdminAuditLog.create({
+      userId: req.superAdmin._id.toString(),
+      userName: req.superAdmin.name,
+      userEmail: req.superAdmin.email,
+      action: 'USER_PII_VIEWED',
+      module: 'PRIVACY',
+      companyCode: cleanCode,
+      details: { targetUserId: user._id, targetUserName: user.name, targetUserEmail: user.email },
+      ipAddress: req.ip || req.connection?.remoteAddress
+    });
+
+    res.status(200).json({
+      success: true,
+      user: {
+        ...user.toObject(),
+        companyCode: cleanCode,
+        companyName: company.name
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Error fetching user detail inspection.' });
+  }
+};
+
+/**
+ * @desc Get Company Admins Overview
+ * @route GET /api/superadmin/company-admins
+ */
+exports.getCompanyAdmins = async (req, res) => {
+  try {
+    const { Company } = getSuperAdminModels();
+    const companies = await Company.find({}).sort({ createdAt: 1 });
+
+    const adminList = await Promise.all(
+      companies.map(async (comp) => {
+        try {
+          const tenantModels = getTenantModels(comp.code, comp.dbName);
+          const adminUser = await tenantModels.User.findOne({
+            $or: [{ roleName: 'Admin' }, { email: comp.adminEmail }]
+          }).select('-password').lean();
+
+          return {
+            companyCode: comp.code,
+            companyName: comp.name,
+            companyStatus: comp.status,
