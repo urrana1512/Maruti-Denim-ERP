@@ -1148,3 +1148,578 @@ exports.getCompanyAdmins = async (req, res) => {
             companyCode: comp.code,
             companyName: comp.name,
             companyStatus: comp.status,
+            logoUrl: comp.logoUrl,
+            adminName: adminUser ? adminUser.name : comp.adminName,
+            adminEmail: comp.adminEmail,
+            adminEmailMasked: maskEmail(comp.adminEmail),
+            adminPhoneMasked: adminUser ? maskPhone(adminUser.phone) : '98****3210',
+            status: adminUser ? adminUser.status : 'ACTIVE',
+            lastLoginAt: adminUser ? adminUser.lastLoginAt : null,
+            createdAt: adminUser ? adminUser.createdAt : comp.createdAt,
+            isAvailable: true
+          };
+        } catch (e) {
+          return {
+            companyCode: comp.code,
+            companyName: comp.name,
+            companyStatus: comp.status,
+            logoUrl: comp.logoUrl,
+            adminName: comp.adminName,
+            adminEmail: comp.adminEmail,
+            adminEmailMasked: maskEmail(comp.adminEmail),
+            adminPhoneMasked: '******',
+            status: 'ACTIVE',
+            lastLoginAt: null,
+            createdAt: comp.createdAt,
+            isAvailable: false
+          };
+        }
+      })
+    );
+
+    res.status(200).json({
+      success: true,
+      admins: adminList
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Error fetching company admins.', error: error.message });
+  }
+};
+
+/**
+ * @desc Reassign Company Admin with Password Re-Authentication
+ * @route POST /api/superadmin/company-admins/reassign
+ */
+exports.reassignCompanyAdmin = async (req, res) => {
+  try {
+    const { companyCode, adminName, adminEmail, adminPassword, confirmPassword, reason } = req.body;
+
+    if (!companyCode || !adminEmail || !confirmPassword) {
+      return res.status(400).json({ success: false, message: 'Company code, Admin Email, and Super Admin Password confirmation are required.' });
+    }
+
+    const { Company, SuperAdminUser, SuperAdminAuditLog } = getSuperAdminModels();
+    const superAdmin = await SuperAdminUser.findById(req.superAdmin._id).select('+password');
+
+    const isMatch = await superAdmin.matchPassword(confirmPassword);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, message: 'Invalid Super Admin password. Action denied.' });
+    }
+
+    const cleanCode = String(companyCode).toLowerCase().trim();
+    const company = await Company.findOne({ code: cleanCode });
+    if (!company) {
+      return res.status(404).json({ success: false, message: 'Company not found.' });
+    }
+
+    const cleanEmail = String(adminEmail).toLowerCase().trim();
+    const tenantModels = getTenantModels(cleanCode, company.dbName);
+
+    let adminRole = await tenantModels.Role.findOne({ code: 'admin' });
+    if (!adminRole) {
+      adminRole = await tenantModels.Role.create({
+        name: 'Admin',
+        code: 'admin',
+        description: 'Full enterprise admin access for company',
+        permissions: ['admin_access', 'user_management', 'gate_pass_read', 'gate_pass_create', 'gate_pass_approve', 'gate_pass_close', 'material_inward_read', 'reports_view', 'master_data_manage'],
+        isSystemRole: true,
+        status: 'ACTIVE'
+      });
+    }
+
+    let user = await tenantModels.User.findOne({ email: cleanEmail });
+    if (user) {
+      user.role = adminRole._id;
+      user.roleName = 'Admin';
+      user.status = 'APPROVED';
+      if (adminName) user.name = adminName;
+      if (adminPassword) user.password = adminPassword; // bcrypt hashed in pre-save hook
+      await user.save();
+    } else {
+      user = await tenantModels.User.create({
+        name: adminName || `${company.name} Admin`,
+        email: cleanEmail,
+        phone: '9876543210',
+        department: 'Admin',
+        designation: 'Company Administrator',
+        password: adminPassword || process.env.ADMIN_DEFAULT_PASSWORD || '',
+        role: adminRole._id,
+        roleName: 'Admin',
+        status: 'APPROVED',
+        isEmailVerified: true,
+        emailVerifiedAt: new Date(),
+        approvedAt: new Date(),
+        approvedBy: 'Super Admin Reassignment'
+      });
+    }
+
+    company.adminEmail = cleanEmail;
+    company.adminName = user.name;
+    await company.save();
+
+    await SuperAdminAuditLog.create({
+      userId: req.superAdmin._id.toString(),
+      userName: req.superAdmin.name,
+      userEmail: req.superAdmin.email,
+      action: 'COMPANY_ADMIN_REASSIGNED',
+      module: 'COMPANY',
+      companyCode: cleanCode,
+      details: { companyName: company.name, newAdminEmail: cleanEmail, newAdminName: user.name, reason: reason || 'Admin replacement' },
+      ipAddress: req.ip || req.connection?.remoteAddress
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Company Admin for '${company.name}' reassigned to ${cleanEmail} successfully!`
+    });
+  } catch (error) {
+    console.error('Reassign company admin error:', error);
+    res.status(500).json({ success: false, message: 'Server error reassigning company admin.', error: error.message });
+  }
+};
+
+// =========================================================================
+// 6. REPORTS, AUDIT LOGS, ALERTS & EXPORTS
+// =========================================================================
+
+/**
+ * @desc Get Platform Audit Logs (Tamper-Evident Append-Only)
+ * @route GET /api/superadmin/audit-logs
+ */
+exports.getSuperAdminAuditLogs = async (req, res) => {
+  try {
+    const { companyCode = 'ALL', module = 'ALL', search = '', page = 1, limit = 50 } = req.query;
+    const { SuperAdminAuditLog } = getSuperAdminModels();
+
+    const query = {};
+    if (companyCode && companyCode.toUpperCase() !== 'ALL') {
+      query.companyCode = companyCode.toLowerCase().trim();
+    }
+    if (module && module.toUpperCase() !== 'ALL') {
+      query.module = module.toUpperCase();
+    }
+    if (search && search.trim()) {
+      const regex = new RegExp(search.trim(), 'i');
+      query.$or = [{ userName: regex }, { userEmail: regex }, { action: regex }];
+    }
+
+    const pageNum = parseInt(page, 10) || 1;
+    const limitNum = parseInt(limit, 10) || 50;
+    const skip = (pageNum - 1) * limitNum;
+
+    const logs = await SuperAdminAuditLog.find(query).sort({ createdAt: -1 }).skip(skip).limit(limitNum);
+    const total = await SuperAdminAuditLog.countDocuments(query);
+
+    res.status(200).json({
+      success: true,
+      count: logs.length,
+      total,
+      pages: Math.ceil(total / limitNum) || 1,
+      currentPage: pageNum,
+      logs
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Error loading platform audit logs.' });
+  }
+};
+
+/**
+ * @desc Get System Actionable Alerts & Telemetry Anomalies
+ * @route GET /api/superadmin/alerts
+ */
+exports.getSuperAdminAlerts = async (req, res) => {
+  try {
+    const { Company } = getSuperAdminModels();
+    const companies = await Company.find({}).sort({ createdAt: 1 });
+
+    const alerts = [];
+
+    // 1. Inactive Company Alerts
+    companies.forEach(comp => {
+      if (comp.status === 'INACTIVE') {
+        alerts.push({
+          id: `alert-inactive-${comp.code}`,
+          type: 'COMPANY_INACTIVE',
+          severity: 'warning',
+          title: `Company Inactive: ${comp.name}`,
+          message: `Company '${comp.name}' (${comp.code}) is set to inactive status. Registration and employee logins are restricted.`,
+          companyCode: comp.code,
+          timestamp: comp.updatedAt || comp.createdAt
+        });
+      }
+    });
+
+    // 2. Pending Approvals & Connectivity Alerts
+    await Promise.all(
+      companies.map(async comp => {
+        try {
+          const tenantModels = getTenantModels(comp.code, comp.dbName);
+          const [pendingUsers, pendingReturnables] = await Promise.all([
+            tenantModels.User.countDocuments({ status: 'PENDING_APPROVAL' }),
+            tenantModels.GatePass.countDocuments({ returnStatus: 'PENDING' })
+          ]);
+
+          if (pendingUsers > 0) {
+            alerts.push({
+              id: `alert-pending-users-${comp.code}`,
+              type: 'PENDING_APPROVALS',
+              severity: 'info',
+              title: `Pending User Approvals (${comp.name})`,
+              message: `${pendingUsers} new user registration(s) are awaiting Admin approval.`,
+              companyCode: comp.code,
+              timestamp: new Date()
+            });
+          }
+
+          if (pendingReturnables > 5) {
+            alerts.push({
+              id: `alert-pending-return-${comp.code}`,
+              type: 'OVERDUE_RETURNABLES',
+              severity: 'warning',
+              title: `High Pending Returnables (${comp.name})`,
+              message: `${comp.name} has ${pendingReturnables} pending returnable gate passes requiring follow-up.`,
+              companyCode: comp.code,
+              timestamp: new Date()
+            });
+          }
+        } catch (err) {
+          alerts.push({
+            id: `alert-db-error-${comp.code}`,
+            type: 'DATABASE_CONNECTIVITY',
+            severity: 'danger',
+            title: `Database Connection Issue: ${comp.name}`,
+            message: `Could not connect to tenant database '${comp.dbName}'. Please check database connection settings.`,
+            companyCode: comp.code,
+            timestamp: new Date()
+          });
+        }
+      })
+    );
+
+    alerts.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+    res.status(200).json({
+      success: true,
+      count: alerts.length,
+      alerts
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Error evaluating platform alerts.', error: error.message });
+  }
+};
+
+/**
+ * @desc Get Cross-Company Analytics & Performance Breakdown
+ * @route GET /api/superadmin/reports/analytics
+ */
+exports.getSuperAdminAnalytics = async (req, res) => {
+  try {
+    const { companyCode = 'ALL' } = req.query;
+    const { Company } = getSuperAdminModels();
+
+    let companyQuery = {};
+    if (companyCode && companyCode.toUpperCase() !== 'ALL') {
+      companyQuery.code = companyCode.toLowerCase().trim();
+    }
+
+    const companies = await Company.find(companyQuery);
+
+    const companyAnalytics = await Promise.all(
+      companies.map(async comp => {
+        try {
+          const tenantModels = getTenantModels(comp.code, comp.dbName);
+          const [totalGP, returnableGP, nonReturnableGP, activeGP, closedGP, totalUsers, totalInwards] = await Promise.all([
+            tenantModels.GatePass.countDocuments(),
+            tenantModels.GatePass.countDocuments({ passType: 'RETURNABLE' }),
+            tenantModels.GatePass.countDocuments({ passType: 'NON_RETURNABLE' }),
+            tenantModels.GatePass.countDocuments({ status: 'active' }),
+            tenantModels.GatePass.countDocuments({ $or: [{ status: 'closed' }, { returnStatus: 'FULLY_RETURNED' }] }),
+            tenantModels.User.countDocuments(),
+            tenantModels.MaterialInward.countDocuments()
+          ]);
+
+          return {
+            companyCode: comp.code,
+            companyName: comp.name,
+            totalGatePasses: totalGP,
+            returnableGatePasses: returnableGP,
+            nonReturnableGatePasses: nonReturnableGP,
+            activeGatePasses: activeGP,
+            closedGatePasses: closedGP,
+            totalUsers,
+            totalInwards,
+            isAvailable: true
+          };
+        } catch (e) {
+          return {
+            companyCode: comp.code,
+            companyName: comp.name,
+            totalGatePasses: 0,
+            returnableGatePasses: 0,
+            nonReturnableGatePasses: 0,
+            activeGatePasses: 0,
+            closedGatePasses: 0,
+            totalUsers: 0,
+            totalInwards: 0,
+            isAvailable: false
+          };
+        }
+      })
+    );
+
+    res.status(200).json({
+      success: true,
+      analytics: companyAnalytics
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Error loading analytics data.' });
+  }
+};
+
+/**
+ * @desc Export Consolidated Platform Report to Excel (With PII Minimization & Attribution)
+ * @route GET /api/superadmin/reports/export
+ */
+exports.exportSuperAdminReport = async (req, res) => {
+  try {
+    const { companyCode = 'ALL', reportType = 'gatepasses' } = req.query;
+    const { Company } = getSuperAdminModels();
+
+    let companyQuery = {};
+    if (companyCode && companyCode.toUpperCase() !== 'ALL') {
+      companyQuery.code = companyCode.toLowerCase().trim();
+    }
+
+    const companies = await Company.find(companyQuery);
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Super Admin Platform Report');
+
+    sheet.mergeCells('A1:G1');
+    const titleCell = sheet.getCell('A1');
+    titleCell.value = `MARUTI DENIM GROUP — SUPER ADMIN ${reportType.toUpperCase()} CONSOLIDATED REPORT`;
+    titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F2A47' } };
+    titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    sheet.getRow(1).height = 32;
+
+    sheet.addRow([]);
+    sheet.addRow(['Report Filter:', companyCode.toUpperCase() === 'ALL' ? 'All Companies' : companyCode.toUpperCase()]);
+    sheet.addRow(['Generated Date:', format(new Date(), 'dd-MM-yyyy HH:mm:ss')]);
+    sheet.addRow([]);
+
+    if (reportType === 'users') {
+      const headerRow = sheet.addRow(['Sr. No.', 'Company', 'Employee Name', 'Email (Masked)', 'Department', 'Role', 'Status', 'Registered Date']);
+      headerRow.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+      headerRow.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+      });
+
+      let sr = 1;
+      for (const comp of companies) {
+        try {
+          const tenantModels = getTenantModels(comp.code, comp.dbName);
+          const users = await tenantModels.User.find({}).sort({ createdAt: -1 }).lean();
+          users.forEach(u => {
+            sheet.addRow([
+              sr++,
+              comp.name,
+              u.name,
+              maskEmail(u.email),
+              u.department || '-',
+              u.roleName || 'Staff',
+              u.status,
+              u.createdAt ? format(new Date(u.createdAt), 'dd-MM-yyyy') : '-'
+            ]);
+          });
+        } catch (e) {}
+      }
+    } else {
+      // Default: Gate Passes Report
+      const headerRow = sheet.addRow(['Sr. No.', 'Company', 'Gate Pass No.', 'Type', 'Party / Vendor', 'Vehicle No.', 'Status', 'Date']);
+      headerRow.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+      headerRow.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+      });
+
+      let sr = 1;
+      for (const comp of companies) {
+        try {
+          const tenantModels = getTenantModels(comp.code, comp.dbName);
+          const passes = await tenantModels.GatePass.find({}).sort({ createdAt: -1 }).lean();
+          passes.forEach(gp => {
+            sheet.addRow([
+              sr++,
+              comp.name,
+              gp.gatePassNumber,
+              gp.passType,
+              gp.companyName || '-',
+              gp.vehicleNumber || '-',
+              gp.status || gp.returnStatus,
+              gp.createdAt ? format(new Date(gp.createdAt), 'dd-MM-yyyy') : '-'
+            ]);
+          });
+        } catch (e) {}
+      }
+    }
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="SuperAdmin_${reportType}_Report.xlsx"`);
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error('Export Super Admin report error:', error);
+    res.status(500).json({ success: false, message: 'Failed to export report.', error: error.message });
+  }
+};
+
+/**
+ * @desc Get Super Admin Platform Notifications
+ * @route GET /api/superadmin/notifications
+ */
+exports.getSuperAdminNotifications = async (req, res) => {
+  try {
+    const { SuperAdminNotification } = getSuperAdminModels();
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 15));
+    const skip = (page - 1) * limit;
+
+    const { isRead, category, priority, search } = req.query;
+    const query = {};
+
+    if (isRead !== undefined && isRead !== '') {
+      query.isRead = isRead === 'true';
+    }
+    if (category && category !== 'ALL') query.category = category;
+    if (priority && priority !== 'ALL') query.priority = priority;
+
+    if (search && search.trim() !== '') {
+      const searchRegex = new RegExp(search.trim(), 'i');
+      query.$or = [{ title: searchRegex }, { message: searchRegex }];
+    }
+
+    const notifications = await SuperAdminNotification.find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
+
+    const total = await SuperAdminNotification.countDocuments(query);
+    const unreadCount = await SuperAdminNotification.countDocuments({ isRead: false });
+
+    res.json({
+      success: true,
+      notifications,
+      unreadCount,
+      pagination: {
+        page,
+        limit,
+        total,
+        pages: Math.ceil(total / limit) || 1
+      }
+    });
+  } catch (error) {
+    console.error('Error getting Super Admin notifications:', error);
+    res.status(500).json({ success: false, message: 'Failed to load notifications.' });
+  }
+};
+
+/**
+ * @desc Get Super Admin Unread Alerts Count
+ * @route GET /api/superadmin/notifications/unread-count
+ */
+exports.getSuperAdminUnreadCount = async (req, res) => {
+  try {
+    const { SuperAdminNotification } = getSuperAdminModels();
+    const count = await SuperAdminNotification.countDocuments({ isRead: false });
+    res.json({ success: true, count });
+  } catch (error) {
+    res.status(500).json({ success: false, count: 0 });
+  }
+};
+
+/**
+ * @desc Mark Single Super Admin Notification Read
+ * @route PATCH /api/superadmin/notifications/:id/read
+ */
+exports.markSuperAdminNotificationRead = async (req, res) => {
+  try {
+    const { SuperAdminNotification } = getSuperAdminModels();
+    const notification = await SuperAdminNotification.findById(req.params.id);
+    if (!notification) {
+      return res.status(404).json({ success: false, message: 'Notification not found.' });
+    }
+
+    notification.isRead = true;
+    notification.readAt = new Date();
+    await notification.save();
+
+    res.json({ success: true, message: 'Notification marked as read.', notification });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to update notification.' });
+  }
+};
+
+/**
+ * @desc Mark All Super Admin Notifications Read
+ * @route PATCH /api/superadmin/notifications/read-all
+ */
+exports.markSuperAdminAllRead = async (req, res) => {
+  try {
+    const { SuperAdminNotification } = getSuperAdminModels();
+    await SuperAdminNotification.updateMany({ isRead: false }, { $set: { isRead: true, readAt: new Date() } });
+    res.json({ success: true, message: 'All platform notifications marked as read.' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to mark notifications as read.' });
+  }
+};
+
+/**
+ * @desc Export Super Admin Platform Audit Logs
+ * @route GET /api/superadmin/audit-logs/export
+ */
+exports.exportSuperAdminAuditLogs = async (req, res) => {
+  try {
+    const { companyCode = 'ALL', module = 'ALL', search = '' } = req.query;
+    const { SuperAdminAuditLog } = getSuperAdminModels();
+
+    const query = {};
+    if (companyCode && companyCode.toUpperCase() !== 'ALL') {
+      query.companyCode = companyCode.toLowerCase().trim();
+    }
+    if (module && module.toUpperCase() !== 'ALL') {
+      query.module = module.toUpperCase();
+    }
+    if (search && search.trim()) {
+      const regex = new RegExp(search.trim(), 'i');
+      query.$or = [{ userName: regex }, { userEmail: regex }, { action: regex }];
+    }
+
+    const logs = await SuperAdminAuditLog.find(query).sort({ createdAt: -1 }).limit(1000).lean();
+
+    const headers = ['Date & Time', 'Company', 'User', 'Email', 'Role', 'Action', 'Module', 'Description', 'Reference ID', 'Status', 'IP Address'];
+    const rows = logs.map(log => [
+      new Date(log.createdAt).toLocaleString('en-IN'),
+      `"${log.companyCode || 'PLATFORM'}"`,
+      `"${log.userName || ''}"`,
+      `"${log.userEmail || ''}"`,
+      `"${log.userRole || 'Root Super Admin'}"`,
+      `"${log.action || ''}"`,
+      `"${log.module || ''}"`,
+      `"${(log.description || '').replace(/"/g, '""')}"`,
+      `"${log.entityId || ''}"`,
+      `"${log.status || 'SUCCESS'}"`,
+      `"${log.ipAddress || ''}"`
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="superadmin_platform_audit_${Date.now()}.csv"`);
+    res.status(200).send(csvContent);
+  } catch (error) {
+    console.error('Error exporting Super Admin audit logs:', error);
+    res.status(500).json({ success: false, message: 'Export failed.' });
+  }
+};
