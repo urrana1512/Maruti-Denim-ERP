@@ -171,3 +171,175 @@ async function resetAndSeedMultiCompanySystem() {
     // Seed/Reset Company Catalog Records
     for (const cSeed of COMPANIES_SEED) {
       let company = await Company.findOne({ code: cSeed.code });
+      if (!company) {
+        company = await Company.create({
+          name: cSeed.name,
+          code: cSeed.code,
+          address: cSeed.address,
+          gstNo: cSeed.gstNo,
+          dbName: cSeed.dbName,
+          status: 'ACTIVE',
+          adminEmail: cSeed.adminEmail,
+          adminName: cSeed.adminName,
+          logoUrl: '/Maruti%20denim%20logo.png'
+        });
+        console.log(`✓ Provisioned company catalog record: ${company.name} (${company.code})`);
+      } else {
+        company.name = cSeed.name;
+        company.address = cSeed.address;
+        company.gstNo = cSeed.gstNo;
+        company.status = 'ACTIVE';
+        await company.save();
+        console.log(`✓ Verified company catalog record: ${company.name} (${company.code})`);
+      }
+    }
+
+    // 1.5. Clean Legacy Single-Tenant Database (maruti_denim) if present
+    console.log('\n--- Cleaning Legacy Single-Tenant Database (maruti_denim) ---');
+    try {
+      const legacyUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/maruti_denim';
+      const legacyConn = mongoose.createConnection(legacyUri);
+      await new Promise((resolve) => legacyConn.once('open', resolve));
+      const collections = await legacyConn.db.collections();
+      for (const col of collections) {
+        await col.deleteMany({});
+        console.log(`   ✓ Cleared legacy collection: ${col.collectionName}`);
+      }
+      await legacyConn.close();
+    } catch (e) {
+      console.warn('Legacy DB cleanup skipped/warning:', e.message);
+    }
+
+    // 2. Provision & Reset Each Tenant Database
+    console.log('\n--- 2. Provisioning & Resetting Tenant Databases ---');
+
+    const seedFilePath = path.join(__dirname, 'data/itemMaster.seed.json');
+    let seedItems = [];
+    if (fs.existsSync(seedFilePath)) {
+      seedItems = JSON.parse(fs.readFileSync(seedFilePath, 'utf-8'));
+    }
+
+    for (const cSeed of COMPANIES_SEED) {
+      console.log(`\n📂 Resetting & Seeding Tenant DB: ${cSeed.dbName} (${cSeed.name})...`);
+      const tenantModels = getTenantModels(cSeed.code, cSeed.dbName);
+
+      // RESET DATA: Wipe transactional collections while keeping schemas
+      const rGatePass = await tenantModels.GatePass.deleteMany({});
+      const rMaterialInward = await tenantModels.MaterialInward.deleteMany({});
+      const rOtp = await tenantModels.Otp.deleteMany({});
+      const rAuditLog = await tenantModels.AuditLog.deleteMany({});
+      const rMasterDataAudit = await tenantModels.MasterDataAudit.deleteMany({});
+      const rGatePassAudit = await tenantModels.GatePassAudit.deleteMany({});
+      const rVendorMaster = await tenantModels.VendorMaster.deleteMany({});
+      const rUsers = await tenantModels.User.deleteMany({});
+
+      console.log(`   ✓ Cleared GatePasses: ${rGatePass.deletedCount}`);
+      console.log(`   ✓ Cleared MaterialInwards: ${rMaterialInward.deletedCount}`);
+      console.log(`   ✓ Cleared User records: ${rUsers.deletedCount}`);
+      console.log(`   ✓ Cleared OTPs, Audits, Vendors`);
+
+      // Seed Roles
+      const createdRoles = {};
+      for (const roleDef of DEFAULT_ROLES) {
+        let role = await tenantModels.Role.findOne({ code: roleDef.code });
+        if (!role) {
+          role = await tenantModels.Role.create(roleDef);
+        } else {
+          role.permissions = roleDef.permissions;
+          await role.save();
+        }
+        createdRoles[role.code] = role;
+      }
+      console.log(`   ✓ System Roles verified (${Object.keys(createdRoles).length} roles)`);
+
+      // Seed Initial Company Admin User
+      const adminUser = await tenantModels.User.create({
+        name: cSeed.adminName,
+        email: cSeed.adminEmail,
+        phone: '9876543210',
+        department: 'Admin',
+        designation: 'Company Administrator',
+        password: cSeed.adminPassword,
+        role: createdRoles.admin._id,
+        roleName: 'Admin',
+        status: 'APPROVED',
+        isEmailVerified: true,
+        emailVerifiedAt: new Date(),
+        approvedAt: new Date(),
+        approvedBy: 'System Multi-Company Reset'
+      });
+      console.log(`   ✓ Company Admin user created: ${cSeed.adminEmail} / ${cSeed.adminPassword}`);
+
+      // Seed Item Master Catalog
+      if (seedItems.length > 0) {
+        await tenantModels.ItemMaster.deleteMany({});
+        let itemSeedCount = 0;
+        for (let i = 0; i < seedItems.length; i++) {
+          const item = seedItems[i];
+          const description = (item.description || '').trim();
+          const um = (item.uom || item.um || 'Nos').trim();
+          if (!description) continue;
+          const descriptionNormalized = description.toLowerCase().replace(/\s+/g, ' ');
+          itemSeedCount++;
+          await tenantModels.ItemMaster.create({
+            itemCode: `ITEM-${String(itemSeedCount).padStart(4, '0')}`,
+            description,
+            descriptionNormalized,
+            um,
+            status: 'ACTIVE',
+            createdBy: 'System Seed'
+          });
+        }
+        console.log(`   ✓ Seeded ${itemSeedCount} Item Master records`);
+      }
+
+      await tenantModels.AuditLog.create({
+        companyCode: cSeed.code,
+        userId: adminUser._id,
+        userName: adminUser.name,
+        userEmail: adminUser.email,
+        userRole: 'Admin',
+        action: 'MULTI_COMPANY_TENANT_SEED',
+        module: 'SYSTEM',
+        details: { message: `Tenant database ${cSeed.dbName} reset and seeded successfully.` }
+      });
+    }
+
+    // Record Super Admin audit log entry
+    await SuperAdminAuditLog.create({
+      userId: superAdmin._id.toString(),
+      userName: superAdmin.name,
+      userEmail: superAdmin.email,
+      action: 'MULTI_COMPANY_SYSTEM_RESET',
+      module: 'PLATFORM',
+      details: { message: 'Reset all tenant databases and provisioned Super Admin + 3 Company tenants.' }
+    });
+
+    console.log('\n=================================================================');
+    console.log('✅ MULTI-COMPANY SYSTEM RESET & SEED COMPLETED SUCCESSFULLY!');
+    console.log('=================================================================');
+    console.log(`🔑 Super Admin Portal Credentials:`);
+    console.log(`   URL      : http://localhost:5173/superadmin/login`);
+    console.log(`   Email    : ${superAdminEmail}`);
+    console.log(`   Password : ${superAdminPassword}`);
+    console.log('\n🏢 Company Admin Credentials:');
+    COMPANIES_SEED.forEach(c => {
+      console.log(`   - ${c.name} (${c.code}):`);
+      console.log(`     Admin Email : ${c.adminEmail}`);
+      console.log(`     Password    : ${c.adminPassword}`);
+      console.log(`     Database    : ${c.dbName}`);
+    });
+    console.log('=================================================================\n');
+
+    process.exit(0);
+  } catch (error) {
+    console.error('Error in multi-company system reset:', error);
+    process.exit(1);
+  }
+}
+
+if (require.main === module) {
+  resetAndSeedMultiCompanySystem();
+}
+
+module.exports = resetAndSeedMultiCompanySystem;
