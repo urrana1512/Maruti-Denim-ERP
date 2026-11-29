@@ -110,3 +110,117 @@ const seedSystem = async () => {
     const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/maruti_denim';
     console.log(`Connecting to MongoDB at: ${mongoUri}`);
     await mongoose.connect(mongoUri);
+
+    console.log('--- Seeding System Roles & Permissions ---');
+    const createdRoles = {};
+
+    for (const roleDef of DEFAULT_ROLES) {
+      let role = await Role.findOne({ code: roleDef.code });
+      if (!role) {
+        role = await Role.create(roleDef);
+        console.log(`Created system role: ${role.name}`);
+      } else {
+        role.permissions = roleDef.permissions;
+        role.description = roleDef.description;
+        await role.save();
+        console.log(`Updated system role: ${role.name}`);
+      }
+      createdRoles[role.code] = role;
+    }
+
+    console.log('--- Seeding Initial Admin Account ---');
+    const adminEmail = process.env.ADMIN_EMAIL || 'admin@marutidenim.com';
+    const adminPassword = process.env.ADMIN_PASSWORD || 'CHANGE_ME_ADMIN';
+
+    let adminUser = await User.findOne({ email: adminEmail }).select('+password');
+    if (!adminUser) {
+      adminUser = new User({
+        name: 'System Administrator',
+        email: adminEmail,
+        phone: '9876543210',
+        department: 'Admin',
+        designation: 'System Administrator',
+        password: adminPassword,
+        role: createdRoles.admin._id,
+        roleName: 'Admin',
+        status: 'APPROVED',
+        approvedAt: new Date(),
+        approvedBy: 'System Seed'
+      });
+      await adminUser.save();
+      console.log(`Initial Admin user created: ${adminEmail}`);
+    } else {
+      adminUser.role = createdRoles.admin._id;
+      adminUser.roleName = 'Admin';
+      adminUser.status = 'APPROVED';
+      await adminUser.save();
+      console.log(`Initial Admin user exists and verified: ${adminEmail}`);
+    }
+
+    console.log('--- Seeding Item Description Master Data ---');
+    const seedFilePath = path.join(__dirname, 'data/itemMaster.seed.json');
+    let itemSeedCount = 0;
+
+    if (fs.existsSync(seedFilePath)) {
+      const seedItems = JSON.parse(fs.readFileSync(seedFilePath, 'utf-8'));
+      console.log(`Found ${seedItems.length} items in itemMaster.seed.json file.`);
+
+      let existingCount = await ItemMaster.countDocuments();
+
+      for (let i = 0; i < seedItems.length; i++) {
+        const item = seedItems[i];
+        const description = (item.description || '').trim();
+        const um = (item.uom || item.um || 'Nos').trim();
+
+        if (!description) continue;
+
+        const descriptionNormalized = description.toLowerCase().replace(/\s+/g, ' ');
+        const existing = await ItemMaster.findOne({ descriptionNormalized, um });
+
+        if (!existing) {
+          existingCount++;
+          const itemCode = `ITEM-${String(existingCount).padStart(4, '0')}`;
+          await ItemMaster.create({
+            itemCode,
+            description,
+            descriptionNormalized,
+            um,
+            status: 'ACTIVE',
+            createdBy: 'System Seed',
+            updatedBy: 'System Seed'
+          });
+          itemSeedCount++;
+        }
+      }
+      console.log(`Successfully seeded ${itemSeedCount} Item Master records into database.`);
+    } else {
+      console.warn('itemMaster.seed.json file not found at:', seedFilePath);
+    }
+
+    // Audit log entry for seeding
+    await AuditLog.create({
+      userId: adminUser._id,
+      userName: adminUser.name,
+      userEmail: adminUser.email,
+      userRole: adminUser.roleName,
+      action: 'SYSTEM_SEED',
+      module: 'SYSTEM',
+      details: { message: `Database seeded with roles, Admin account, and ${itemSeedCount} item descriptions.` }
+    });
+
+    console.log('--- Seed Completed Successfully ---');
+    console.log(`Admin Credentials:\nEmail: ${adminEmail}\nPassword: ${adminPassword}`);
+
+    await mongoose.disconnect();
+    process.exit(0);
+  } catch (error) {
+    console.error('Error seeding system:', error);
+    process.exit(1);
+  }
+};
+
+if (require.main === module) {
+  seedSystem();
+}
+
+module.exports = seedSystem;
