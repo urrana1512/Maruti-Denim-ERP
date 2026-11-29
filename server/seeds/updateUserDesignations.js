@@ -14,10 +14,11 @@ async function migrateData() {
     await mongoose.connect(mongoUri);
     console.log('Connected to MongoDB. Starting User Name & Designation update...');
 
-    const rajeshUser = await User.findOne({ email: 'rrrana74@gmail.com' });
+    const defaultStaffEmail = process.env.DEFAULT_STAFF_EMAIL || 'staff@marutidenim.com';
+    const rajeshUser = await User.findOne({ email: defaultStaffEmail });
     const adminUser = await User.findOne({ roleName: 'Admin' });
 
-    const defaultName = rajeshUser ? rajeshUser.name : (adminUser ? adminUser.name : 'Rajesh Rana');
+    const defaultName = rajeshUser ? rajeshUser.name : (adminUser ? adminUser.name : 'Authorized Staff');
     const defaultDesignation = rajeshUser ? rajeshUser.designation : (adminUser ? adminUser.designation : 'Purchase Manager');
 
     console.log(`Setting default creator to: ${defaultName} (${defaultDesignation})`);
