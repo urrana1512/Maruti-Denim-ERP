@@ -3780,3 +3780,1893 @@ export async function onRequest(context) {
             expectedReturnDate: parentGp.expectedReturnDate || parentGp.dueDate || '',
             gatePassStatus: parentGp.gatePassStatus || 'OPEN',
             returnStatus: parentGp.returnStatus || 'PENDING'
+          } : null
+        };
+      });
+
+      // Filters
+      if (receiptStatus !== 'ALL') {
+        receiptsList = receiptsList.filter(r => String(r.status || '').toUpperCase() === receiptStatus);
+      }
+      if (vendorFilter !== 'all') {
+        receiptsList = receiptsList.filter(r => {
+          const v = String(r.vendorName || r.partyName || r.parentGatePass?.partyName || '').toLowerCase();
+          return v.includes(vendorFilter);
+        });
+      }
+      if (startDate) {
+        receiptsList = receiptsList.filter(r => {
+          const d = (r.inwardDate || r.createdAt || '').split('T')[0];
+          return d >= startDate;
+        });
+      }
+      if (endDate) {
+        receiptsList = receiptsList.filter(r => {
+          const d = (r.inwardDate || r.createdAt || '').split('T')[0];
+          return d <= endDate;
+        });
+      }
+      if (search) {
+        receiptsList = receiptsList.filter(r => {
+          const mirNum = String(r.inwardNumber || r.inwardNo || '').toLowerCase();
+          const gpNum = String(r.gatePassNumber || r.gatePassNo || '').toLowerCase();
+          const gateEntry = String(r.gateEntryNumber || '').toLowerCase();
+          const challan = String(r.challanInvoiceNumber || '').toLowerCase();
+          const party = String(r.vendorName || r.partyName || '').toLowerCase();
+          const user = String(r.createdBy || '').toLowerCase();
+          const remarks = String(r.remarks || '').toLowerCase();
+          const hasItemMatch = Array.isArray(r.items) && r.items.some(it => String(it.description || '').toLowerCase().includes(search));
+          return mirNum.includes(search) || gpNum.includes(search) || gateEntry.includes(search) || challan.includes(search) || party.includes(search) || user.includes(search) || remarks.includes(search) || hasItemMatch;
+        });
+      }
+
+      // Sorting
+      receiptsList.sort((a, b) => {
+        if (sortBy === 'date_asc') return new Date(a.inwardDate || a.createdAt || 0) - new Date(b.inwardDate || b.createdAt || 0);
+        if (sortBy === 'qty_desc') return (b.totalQuantity || 0) - (a.totalQuantity || 0);
+        if (sortBy === 'amount_desc') return (b.grandTotal || 0) - (a.grandTotal || 0);
+        return new Date(b.inwardDate || b.createdAt || 0) - new Date(a.inwardDate || a.createdAt || 0);
+      });
+
+      const totalItems = receiptsList.length;
+      const startIndex = (page - 1) * limit;
+      const paginated = receiptsList.slice(startIndex, startIndex + limit);
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          receipts: paginated,
+          pagination: {
+            currentPage: page,
+            totalPages: Math.ceil(totalItems / limit) || 1,
+            totalItems,
+            limit
+          }
+        }
+      }), { headers: corsHeaders });
+    }
+
+    // GET /api/material-inward/manage (Gate Pass-Wise Grouped Register with KPIs)
+    if (pathname.includes('/material-inward/manage')) {
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+
+      const allInwardList = Object.entries(inwardsObj).map(([id, m]) => ({ _id: id, id, ...m }));
+
+      // Map & populate all Returnable gate passes
+      const rawGroups = Object.entries(passesObj)
+        .map(([id, p]) => {
+          const gpNum = p.gatePassNumber || p.passNumber || p.passNo || id;
+          const passType = String(p.passType || p.type || p.gatePassType || 'Returnable');
+          const isReturnable = passType.toLowerCase() === 'returnable';
+
+          // Extract returnable items
+          const rawItems = Array.isArray(p.items) ? p.items : [];
+          const returnableItems = rawItems.filter(it => it.returnable !== false || isReturnable);
+          const totalReturnableQty = returnableItems.reduce((acc, it) => acc + (Number(it.originalQuantity ?? it.quantity ?? 0)), 0);
+
+          // Find associated inward receipts
+          const cleanGpNum = String(gpNum).toLowerCase().trim();
+          const cleanGpId = String(id).toLowerCase().trim();
+          const matchingReceipts = allInwardList.filter(inw => {
+            const mGp = String(inw.gatePassNumber || inw.gatePassNo || '').toLowerCase().trim();
+            const mGpId = String(inw.gatePassId || '').toLowerCase().trim();
+            return mGp === cleanGpNum || (mGpId && mGpId === cleanGpId);
+          });
+
+          // Non-cancelled receipts for return calculation
+          const validReceipts = matchingReceipts.filter(r => String(r.status || '').toUpperCase() !== 'CANCELLED');
+
+          // Item return summary with stable ID allocations
+          const itemSummaries = returnableItems.map((it, idx) => {
+            const itemId = it._id || it.id || `item_${idx + 1}`;
+            const origQty = Number(it.originalQuantity ?? it.quantity ?? 0);
+            const itDesc = String(it.description || '').trim().toLowerCase();
+            const itSn = it.serialNumber;
+
+            let receivedQty = 0;
+            const allocations = [];
+
+            validReceipts.forEach(r => {
+              if (Array.isArray(r.items)) {
+                r.items.forEach(rIt => {
+                  const rOrigId = rIt.originalItemId || rIt.gatePassItemId || rIt._id || rIt.id;
+                  const rDesc = String(rIt.description || '').trim().toLowerCase();
+                  const rSn = rIt.serialNumber;
+
+                  let isMatch = false;
+                  if (itemId && rOrigId && String(itemId) === String(rOrigId)) {
+                    isMatch = true;
+                  } else if (itDesc && rDesc && itDesc === rDesc) {
+                    isMatch = true;
+                  } else if (itSn !== undefined && itSn !== null && rSn !== undefined && rSn !== null && Number(itSn) === Number(rSn)) {
+                    isMatch = true;
+                  }
+
+                  if (isMatch) {
+                    const recThis = Number(rIt.receivedQuantity ?? rIt.receiveQty ?? 0);
+                    receivedQty += recThis;
+                    allocations.push({
+                      receiptId: r._id || r.id,
+                      inwardNumber: r.inwardNumber || r.inwardNo,
+                      inwardDate: r.inwardDate || r.createdAt,
+                      challanInvoiceNumber: r.challanInvoiceNumber || '',
+                      gateEntryNumber: r.gateEntryNumber || '',
+                      receivedQuantity: recThis,
+                      rate: Number(rIt.rate || 0),
+                      taxableAmount: Number(rIt.taxableAmount || 0),
+                      gstAmount: Number(rIt.gstAmount || 0),
+                      totalAmount: Number(rIt.totalAmount || 0),
+                      status: r.status || 'Approved'
+                    });
+                  }
+                });
+              }
+            });
+
+            const pendingQty = Math.max(0, origQty - receivedQty);
+            let itemReturnStatus = 'PENDING';
+            if (receivedQty >= origQty && origQty > 0) {
+              itemReturnStatus = 'FULLY_RETURNED';
+            } else if (receivedQty > 0) {
+              itemReturnStatus = 'PARTIALLY_RETURNED';
+            }
+
+            return {
+              _id: itemId,
+              gatePassItemId: itemId,
+              serialNumber: it.serialNumber || (idx + 1),
+              description: it.description || '',
+              category: it.category || '',
+              unit: it.uom || it.unit || 'Nos',
+              originalQuantity: origQty,
+              receivedQuantity: receivedQty,
+              pendingQuantity: pendingQty,
+              returnStatus: itemReturnStatus,
+              allocations
+            };
+          });
+
+          const totalReceivedQty = itemSummaries.reduce((acc, it) => acc + it.receivedQuantity, 0);
+          const totalPendingQty = Math.max(0, totalReturnableQty - totalReceivedQty);
+          const returnPercentage = totalReturnableQty > 0 ? Math.min(100, Math.round((totalReceivedQty / totalReturnableQty) * 100)) : 0;
+
+          // Status evaluation
+          let computedReturnStatus = 'NO_INWARD';
+          if (String(p.gatePassStatus || '').toUpperCase() === 'CANCELLED' || String(p.status || '').toLowerCase() === 'cancelled') {
+            computedReturnStatus = 'CANCELLED';
+          } else if (p.gatePassStatus === 'CLOSED' || (totalReceivedQty >= totalReturnableQty && totalReturnableQty > 0)) {
+            computedReturnStatus = 'FULLY_RETURNED';
+          } else if (totalReceivedQty > 0) {
+            computedReturnStatus = 'PARTIALLY_RETURNED';
+          } else if (matchingReceipts.length > 0) {
+            computedReturnStatus = 'PENDING';
+          } else {
+            computedReturnStatus = 'NO_INWARD';
+          }
+
+          // Overdue calculation
+          const expDate = p.expectedReturnDate || p.dueDate || p.validUntil || '';
+          let isOverdue = false;
+          let daysOverdue = 0;
+          if (expDate && totalPendingQty > 0 && computedReturnStatus !== 'CANCELLED' && computedReturnStatus !== 'FULLY_RETURNED') {
+            const expTime = new Date(expDate).getTime();
+            const nowTime = Date.now();
+            if (!isNaN(expTime) && expTime < nowTime) {
+              isOverdue = true;
+              daysOverdue = Math.max(1, Math.floor((nowTime - expTime) / (1000 * 60 * 60 * 24)));
+            }
+          }
+
+          // Format receipts list for this group
+          const sortedReceipts = [...matchingReceipts].sort((a, b) => new Date(b.inwardDate || b.createdAt || 0) - new Date(a.inwardDate || a.createdAt || 0));
+
+          return {
+            _id: id,
+            id,
+            gatePassNumber: gpNum,
+            date: p.date || p.createdAt,
+            createdAt: p.createdAt || p.date,
+            partyName: p.partyName || p.companyName || p.vendorName || 'Unknown Vendor',
+            vendorName: p.partyName || p.companyName || p.vendorName || 'Unknown Vendor',
+            passType,
+            isReturnable,
+            purpose: p.purpose || '',
+            department: p.department || '',
+            vehicleNumber: p.vehicleNumber || p.vehicleNo || '',
+            driverName: p.driverName || '',
+            employeeName: p.employeeName || p.createdBy || p.requestedBy || 'Staff',
+            createdBy: p.createdBy || p.employeeName || 'Staff',
+            expectedReturnDate: expDate,
+            isOverdue,
+            daysOverdue,
+            approvalStatus: p.approvalStatus || 'Approved',
+            gatePassStatus: p.gatePassStatus || (computedReturnStatus === 'FULLY_RETURNED' ? 'CLOSED' : 'OPEN'),
+            returnStatus: computedReturnStatus,
+            receiptCount: matchingReceipts.length,
+            totalReturnableQty,
+            totalReceivedQty,
+            totalPendingQty,
+            returnPercentage,
+            items: itemSummaries,
+            receipts: sortedReceipts.map(r => ({
+              _id: r._id || r.id,
+              id: r._id || r.id,
+              inwardNumber: r.inwardNumber || r.inwardNo,
+              gateEntryNumber: r.gateEntryNumber || '',
+              inwardDate: r.inwardDate || r.createdAt,
+              challanInvoiceNumber: r.challanInvoiceNumber || '',
+              documentType: r.documentType || 'Challan',
+              partyName: r.partyName || r.vendorName || '',
+              status: r.status || 'Approved',
+              isApproved: String(r.status || '').toUpperCase() === 'APPROVED',
+              taxType: r.taxType || 'CGST_SGST',
+              subtotal: Number(r.subtotal) || 0,
+              taxAmount: Number(r.taxAmount || r.totalTaxAmount) || 0,
+              grandTotal: Number(r.grandTotal) || 0,
+              totalQuantity: Array.isArray(r.items) ? r.items.reduce((s, it) => s + Number(it.receivedQuantity ?? it.receiveQty ?? 0), 0) : 0,
+              itemsCount: Array.isArray(r.items) ? r.items.length : 0,
+              items: r.items || [],
+              createdBy: r.createdBy || r.receivedBy || 'Store Executive',
+              createdAt: r.createdAt || r.inwardDate,
+              remarks: r.remarks || '',
+              approvedAt: r.approvedAt,
+              approvedBy: r.approvedBy,
+              cancelledAt: r.cancelledAt,
+              cancelledBy: r.cancelledBy,
+              cancelReason: r.cancelReason
+            }))
+          };
+        })
+        .filter(g => g.isReturnable); // Focus on returnable gate passes
+
+      // Calculate Global KPIs across all groups before filtering
+      const kpis = {
+        totalGatePasses: rawGroups.length,
+        totalReceipts: rawGroups.reduce((acc, g) => acc + g.receiptCount, 0),
+        noInwardGatePasses: rawGroups.filter(g => g.receiptCount === 0).length,
+        pendingReturnGatePasses: rawGroups.filter(g => g.returnStatus === 'PENDING' || (g.returnStatus === 'NO_INWARD' && g.totalPendingQty > 0)).length,
+        partiallyReturnedGatePasses: rawGroups.filter(g => g.returnStatus === 'PARTIALLY_RETURNED').length,
+        fullyReturnedGatePasses: rawGroups.filter(g => g.returnStatus === 'FULLY_RETURNED' || g.gatePassStatus === 'CLOSED').length,
+        totalReceivedQuantity: rawGroups.reduce((acc, g) => acc + g.totalReceivedQty, 0),
+        totalPendingQuantity: rawGroups.reduce((acc, g) => acc + g.totalPendingQty, 0),
+        overdueCount: rawGroups.filter(g => g.isOverdue).length
+      };
+
+      // Filters
+      const search = (url.searchParams.get('search') || '').toLowerCase().trim();
+      const returnStatus = (url.searchParams.get('returnStatus') || 'ALL').toUpperCase();
+      const gatePassStatus = (url.searchParams.get('gatePassStatus') || 'ALL').toUpperCase();
+      const receiptStatus = (url.searchParams.get('receiptStatus') || 'ALL').toUpperCase();
+      const hasReceipts = url.searchParams.get('hasReceipts') || 'ALL';
+      const isOverdueFilter = url.searchParams.get('isOverdue') || 'ALL';
+      const vendor = (url.searchParams.get('vendor') || 'ALL').toLowerCase().trim();
+      const startDate = url.searchParams.get('startDate') || '';
+      const endDate = url.searchParams.get('endDate') || '';
+      const sortBy = url.searchParams.get('sortBy') || 'latest';
+      const page = parseInt(url.searchParams.get('page') || '1', 10);
+      const limitParam = url.searchParams.get('limit') || '10';
+      const limit = limitParam === 'all' ? 10000 : parseInt(limitParam, 10);
+
+      let filtered = rawGroups;
+
+      if (returnStatus !== 'ALL') {
+        filtered = filtered.filter(g => g.returnStatus === returnStatus);
+      }
+      if (gatePassStatus !== 'ALL') {
+        filtered = filtered.filter(g => String(g.gatePassStatus).toUpperCase() === gatePassStatus);
+      }
+      if (hasReceipts === 'yes' || hasReceipts === 'true') {
+        filtered = filtered.filter(g => g.receiptCount > 0);
+      } else if (hasReceipts === 'no' || hasReceipts === 'false') {
+        filtered = filtered.filter(g => g.receiptCount === 0);
+      }
+      if (isOverdueFilter === 'yes' || isOverdueFilter === 'true') {
+        filtered = filtered.filter(g => g.isOverdue);
+      } else if (isOverdueFilter === 'no' || isOverdueFilter === 'false') {
+        filtered = filtered.filter(g => !g.isOverdue);
+      }
+      if (vendor !== 'all') {
+        filtered = filtered.filter(g => g.partyName.toLowerCase().includes(vendor));
+      }
+      if (receiptStatus !== 'ALL') {
+        filtered = filtered.filter(g => g.receipts.some(r => String(r.status || '').toUpperCase() === receiptStatus));
+      }
+      if (startDate) {
+        filtered = filtered.filter(g => (g.date || g.createdAt || '').split('T')[0] >= startDate);
+      }
+      if (endDate) {
+        filtered = filtered.filter(g => (g.date || g.createdAt || '').split('T')[0] <= endDate);
+      }
+
+      // Search (surfaces parent Gate Pass if child MIR or item matches, and tags matching child)
+      if (search) {
+        filtered = filtered.filter(g => {
+          const gpNum = String(g.gatePassNumber).toLowerCase();
+          const party = String(g.partyName).toLowerCase();
+          const dept = String(g.department).toLowerCase();
+          const veh = String(g.vehicleNumber).toLowerCase();
+          const emp = String(g.employeeName).toLowerCase();
+
+          const hasItemMatch = g.items.some(it => String(it.description || '').toLowerCase().includes(search));
+          const hasReceiptMatch = g.receipts.some(r => {
+            const mirNo = String(r.inwardNumber).toLowerCase();
+            const gateEnt = String(r.gateEntryNumber).toLowerCase();
+            const challan = String(r.challanInvoiceNumber).toLowerCase();
+            const rem = String(r.remarks).toLowerCase();
+            const recItemMatch = Array.isArray(r.items) && r.items.some(it => String(it.description || '').toLowerCase().includes(search));
+            const matches = mirNo.includes(search) || gateEnt.includes(search) || challan.includes(search) || rem.includes(search) || recItemMatch;
+            if (matches) r.isSearchMatch = true;
+            return matches;
+          });
+
+          const gpMatches = gpNum.includes(search) || party.includes(search) || dept.includes(search) || veh.includes(search) || emp.includes(search) || hasItemMatch;
+          if (hasReceiptMatch) g.hasChildMatch = true;
+
+          return gpMatches || hasReceiptMatch;
+        });
+      }
+
+      // Sorting
+      filtered.sort((a, b) => {
+        if (sortBy === 'oldest') return new Date(a.date || a.createdAt || 0) - new Date(b.date || b.createdAt || 0);
+        if (sortBy === 'receipt_count_desc') return b.receiptCount - a.receiptCount;
+        if (sortBy === 'receipt_count_asc') return a.receiptCount - b.receiptCount;
+        if (sortBy === 'pending_qty_desc') return b.totalPendingQty - a.totalPendingQty;
+        if (sortBy === 'received_qty_desc') return b.totalReceivedQty - a.totalReceivedQty;
+        if (sortBy === 'vendor_asc') return a.partyName.localeCompare(b.partyName);
+        return new Date(b.date || b.createdAt || 0) - new Date(a.date || a.createdAt || 0); // latest
+      });
+
+      const totalGroups = filtered.length;
+      const startIndex = (page - 1) * limit;
+      const paginatedGroups = filtered.slice(startIndex, startIndex + limit);
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          groups: paginatedGroups,
+          kpis,
+          pagination: {
+            currentPage: page,
+            totalPages: Math.ceil(totalGroups / limit) || 1,
+            totalGroups,
+            limit
+          }
+        }
+      }), { headers: corsHeaders });
+    }
+
+    // PUT /api/material-inward/:id/cancel
+    if (pathname.includes('/material-inward/') && pathname.endsWith('/cancel') && method === 'PUT') {
+      const parts = pathname.split('/');
+      const inwardId = parts[parts.length - 2];
+      const inward = await getFirebaseData(`companies/${tenantKey}/material_inward/${inwardId}`) || {};
+      if (!inward._id && !inward.inwardNumber) {
+        return new Response(JSON.stringify({ success: false, message: 'Material Inward receipt not found.' }), { status: 404, headers: corsHeaders });
+      }
+      if (!body.reason || !body.reason.trim()) {
+        return new Response(JSON.stringify({ success: false, message: 'Cancellation reason is required.' }), { status: 400, headers: corsHeaders });
+      }
+      inward.status = 'Cancelled';
+      inward.cancelledAt = new Date().toISOString();
+      inward.cancelledBy = body.cancelledBy || 'Store Manager';
+      inward.cancelReason = body.reason.trim();
+      await setFirebaseData(`companies/${tenantKey}/material_inward/${inwardId}`, inward);
+
+      await recordAuditLog(tenantKey, {
+        action: 'CANCEL',
+        module: 'MATERIAL_INWARD',
+        description: `Material Inward receipt ${inward.inwardNumber || inwardId} cancelled: ${inward.cancelReason}`,
+        target: inward.inwardNumber || inwardId,
+        user: inward.cancelledBy
+      });
+
+      return new Response(JSON.stringify({ success: true, message: 'Material Inward receipt cancelled successfully.', data: inward }), { headers: corsHeaders });
+    }
+
+    // GET /api/material-inward/gate-pass/:number/history
+    if (pathname.includes('/material-inward/gate-pass/') && pathname.endsWith('/history')) {
+      const parts = pathname.split('/');
+      const rawNumber = decodeURIComponent(parts[parts.length - 2]).toLowerCase().trim();
+      const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+      const history = Object.entries(inwardsObj)
+        .map(([id, m]) => ({ _id: id, id, ...m }))
+        .filter(m => (m.gatePassNumber && String(m.gatePassNumber).toLowerCase().trim() === rawNumber) || (m.gatePassNo && String(m.gatePassNo).toLowerCase().trim() === rawNumber));
+
+      return new Response(JSON.stringify({ success: true, data: history, history }), { headers: corsHeaders });
+    }
+
+    // GET /api/material-inward/gate-pass/:number
+    if (pathname.includes('/material-inward/gate-pass/')) {
+      const parts = pathname.split('/');
+      const rawNumber = decodeURIComponent(parts[parts.length - 1]).toLowerCase().trim();
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      let foundPass = null;
+
+      for (const [id, p] of Object.entries(passesObj)) {
+        const passNum = String(p.gatePassNumber || p.passNumber || p.passNo || '').toLowerCase().trim();
+        if (passNum === rawNumber || id.toLowerCase().trim() === rawNumber) {
+          foundPass = { _id: id, id, ...p };
+          break;
+        }
+      }
+
+      if (!foundPass) {
+        return new Response(JSON.stringify({ success: false, message: `Gate Pass '${rawNumber}' not found in system.` }), { status: 404, headers: corsHeaders });
+      }
+
+      // Check inward receipts recorded against this gate pass to compute received and pending quantities
+      const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+      const inwardList = Object.values(inwardsObj).filter(m => {
+        const mPass = String(m.gatePassNumber || m.gatePassNo || '').toLowerCase().trim();
+        return mPass === rawNumber || mPass === String(foundPass.gatePassNumber || foundPass.passNumber || '').toLowerCase().trim();
+      });
+
+      const rawItems = Array.isArray(foundPass.items) ? foundPass.items : [];
+      const returnableItems = rawItems.map((item, idx) => {
+        const origQty = Number(item.originalQuantity ?? item.quantity ?? 0);
+        const itemDesc = (item.description || '').trim().toLowerCase();
+        const itemId = item._id || item.id;
+        const itemSn = item.serialNumber;
+
+        let prevRec = 0;
+        inwardList.forEach(inw => {
+          if (Array.isArray(inw.items)) {
+            inw.items.forEach(inwItem => {
+              const inwDesc = (inwItem.description || '').trim().toLowerCase();
+              const inwOrigId = inwItem.originalItemId || inwItem.gatePassItemId || inwItem._id || inwItem.id;
+              const inwSn = inwItem.serialNumber;
+
+              let isMatch = false;
+              if (itemId && inwOrigId && String(itemId) === String(inwOrigId)) {
+                isMatch = true;
+              } else if (itemDesc && inwDesc && itemDesc === inwDesc) {
+                isMatch = true;
+              } else if (itemSn !== undefined && itemSn !== null && inwSn !== undefined && inwSn !== null && Number(itemSn) === Number(inwSn)) {
+                isMatch = true;
+              }
+
+              if (isMatch) {
+                prevRec += Number(inwItem.receiveQty || inwItem.receivedQuantity || 0);
+              }
+            });
+          }
+        });
+        prevRec = Math.min(origQty, prevRec);
+        const pending = Math.max(0, origQty - prevRec);
+        return {
+          ...item,
+          _id: item._id || `item_${idx}`,
+          serialNumber: item.serialNumber || (idx + 1),
+          description: item.description || '',
+          category: item.category || '',
+          uom: item.uom || item.unit || 'Nos',
+          unit: item.unit || item.uom || 'Nos',
+          originalQuantity: origQty,
+          previouslyReceivedQuantity: prevRec,
+          pendingQuantity: pending,
+          returnable: true
+        };
+      });
+
+      const isAllItemsDone = returnableItems.length > 0 && returnableItems.every(it => (Number(it.pendingQuantity) || 0) <= 0);
+      const isAnyItemsRec = returnableItems.some(it => (Number(it.previouslyReceivedQuantity) || 0) > 0);
+
+      const calculatedReturnStatus = isAllItemsDone ? 'FULLY_RETURNED' : (isAnyItemsRec ? 'PARTIALLY_RETURNED' : (foundPass.returnStatus || 'PENDING'));
+      const calculatedGatePassStatus = isAllItemsDone ? 'CLOSED' : (foundPass.gatePassStatus || 'OPEN');
+
+      const populatedPass = {
+        ...foundPass,
+        gatePassNumber: foundPass.gatePassNumber || foundPass.passNumber || foundPass.passNo || foundPass._id,
+        returnStatus: calculatedReturnStatus,
+        gatePassStatus: calculatedGatePassStatus,
+        items: returnableItems,
+        returnableItems,
+        isClosed: isAllItemsDone
+      };
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: populatedPass,
+        gatePass: populatedPass,
+        returnableItems
+      }), { headers: corsHeaders });
+    }
+
+    // PUT /api/material-inward/:id/approve
+    if (pathname.includes('/material-inward/') && pathname.endsWith('/approve') && method === 'PUT') {
+      const parts = pathname.split('/');
+      const inwardId = parts[parts.length - 2];
+      const inward = await getFirebaseData(`companies/${tenantKey}/material_inward/${inwardId}`) || {};
+      inward.status = 'Approved';
+      inward.isApproved = true;
+      inward.approvedBy = body.approvedBy || 'Store Manager';
+      inward.approvedByDesignation = body.approvedByDesignation || '';
+      inward.approvedAt = new Date().toISOString();
+      await setFirebaseData(`companies/${tenantKey}/material_inward/${inwardId}`, inward);
+
+      await recordAuditLog(tenantKey, {
+        action: 'APPROVE',
+        module: 'MATERIAL_INWARD',
+        description: `Material Inward receipt ${inward.inwardNumber || inwardId} approved by ${inward.approvedBy}`,
+        target: inward.inwardNumber || inwardId,
+        user: inward.approvedBy
+      });
+
+      await recordNotification(tenantKey, {
+        title: 'Material Inward Approved',
+        message: `Material Inward ${inward.inwardNumber || inwardId} for Gate Pass ${inward.gatePassNumber || 'GP'} approved.`,
+        type: 'MATERIAL_INWARD_APPROVED',
+        category: 'MATERIAL_INWARD',
+        priority: 'MEDIUM',
+        actionUrl: '/material-inward'
+      });
+
+      return new Response(JSON.stringify({ success: true, message: 'Material Inward receipt approved successfully.', data: inward }), { headers: corsHeaders });
+    }
+
+    // GET /api/material-inward/:id
+    if (pathname.includes('/material-inward/') && method === 'GET' && !pathname.endsWith('/material-inward')) {
+      const inwardId = pathname.split('/').pop();
+      const inward = await getFirebaseData(`companies/${tenantKey}/material_inward/${inwardId}`);
+      if (!inward) {
+        return new Response(JSON.stringify({ success: false, message: 'Material Inward receipt not found.' }), { status: 404, headers: corsHeaders });
+      }
+      return new Response(JSON.stringify({ success: true, data: { _id: inwardId, id: inwardId, ...inward } }), { headers: corsHeaders });
+    }
+
+    // PUT /api/material-inward/:id
+    if (pathname.includes('/material-inward/') && method === 'PUT') {
+      const inwardId = pathname.split('/').pop();
+      const existing = await getFirebaseData(`companies/${tenantKey}/material_inward/${inwardId}`) || {};
+
+      const isApproved = String(existing.status || '').toUpperCase() === 'APPROVED' || Boolean(existing.approvedAt) || existing.isApproved === true;
+      if (isApproved) {
+        return new Response(JSON.stringify({
+          success: false,
+          message: 'Approved Material Inward receipts cannot be edited. Audit lock active.'
+        }), { status: 403, headers: corsHeaders });
+      }
+
+      let updatedItems = existing.items || [];
+      let calcSubtotal = existing.subtotal || 0;
+      let calcTax = existing.taxAmount || 0;
+      let calcGrand = existing.grandTotal || 0;
+
+      if (Array.isArray(body.items)) {
+        calcSubtotal = 0;
+        calcTax = 0;
+        calcGrand = 0;
+        updatedItems = body.items.map((it, idx) => {
+          const recQty = Number(it.receivedQuantity ?? it.receiveQty ?? 0);
+          const rateVal = Number(it.rate ?? 0);
+          const taxable = Math.round(recQty * rateVal * 100) / 100;
+          const gstPct = Number(it.gstPercentage ?? 18);
+          const gstAmt = Math.round((taxable * gstPct / 100) * 100) / 100;
+          const total = Math.round((taxable + gstAmt) * 100) / 100;
+
+          calcSubtotal += taxable;
+          calcTax += gstAmt;
+          calcGrand += total;
+
+          return {
+            ...it,
+            serialNumber: it.serialNumber || (idx + 1),
+            description: it.description || '',
+            originalQuantity: Number(it.originalQuantity || 0),
+            receivedQuantity: recQty,
+            unit: it.unit || it.uom || 'Nos',
+            rate: rateVal,
+            gstPercentage: gstPct,
+            taxableAmount: taxable,
+            gstAmount: gstAmt,
+            totalAmount: total
+          };
+        });
+
+        calcSubtotal = Math.round(calcSubtotal * 100) / 100;
+        calcTax = Math.round(calcTax * 100) / 100;
+        calcGrand = Math.round(calcGrand * 100) / 100;
+      }
+
+      const updated = {
+        ...existing,
+        ...body,
+        items: updatedItems,
+        subtotal: Number(body.subtotal) || calcSubtotal,
+        taxAmount: Number(body.taxAmount || body.totalTaxAmount) || calcTax,
+        grandTotal: Number(body.grandTotal) || calcGrand,
+        updatedAt: new Date().toISOString()
+      };
+      await setFirebaseData(`companies/${tenantKey}/material_inward/${inwardId}`, updated);
+      return new Response(JSON.stringify({ success: true, message: 'Material Inward receipt updated successfully.', data: updated }), { headers: corsHeaders });
+    }
+
+    // POST /api/material-inward
+    if (pathname.includes('/material-inward') && method === 'POST') {
+      const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+      const count = Object.keys(inwardsObj).length;
+      const inwardId = 'inw_' + Date.now();
+      const inwardNumber = body.inwardNumber || body.inwardNo || `INW-${String(count + 1001).padStart(5, '0')}`;
+      const gpNumber = body.gatePassNumber || body.gatePassNo || '';
+
+      const rawInwItems = Array.isArray(body.items) ? body.items : [];
+      let calcSubtotal = 0;
+      let calcTax = 0;
+      let calcGrand = 0;
+
+      const processedItems = rawInwItems.map((it, idx) => {
+        const recQty = Number(it.receivedQuantity ?? it.receiveQty ?? 0);
+        const rateVal = Number(it.rate ?? 0);
+        const taxable = Math.round(recQty * rateVal * 100) / 100;
+        const gstPct = Number(it.gstPercentage ?? 18);
+        const gstAmt = Math.round((taxable * gstPct / 100) * 100) / 100;
+        const total = Math.round((taxable + gstAmt) * 100) / 100;
+
+        calcSubtotal += taxable;
+        calcTax += gstAmt;
+        calcGrand += total;
+
+        return {
+          ...it,
+          serialNumber: it.serialNumber || (idx + 1),
+          description: it.description || '',
+          originalQuantity: Number(it.originalQuantity || 0),
+          receivedQuantity: recQty,
+          unit: it.unit || it.uom || 'Nos',
+          rate: rateVal,
+          gstPercentage: gstPct,
+          taxableAmount: taxable,
+          gstAmount: gstAmt,
+          totalAmount: total
+        };
+      });
+
+      calcSubtotal = Math.round(calcSubtotal * 100) / 100;
+      calcTax = Math.round(calcTax * 100) / 100;
+      calcGrand = Math.round(calcGrand * 100) / 100;
+
+      const newInward = {
+        _id: inwardId,
+        id: inwardId,
+        inwardNumber,
+        inwardNo: inwardNumber,
+        gatePassNumber: gpNumber,
+        gatePassNo: gpNumber,
+        vendorName: body.vendorName || body.partyName || '',
+        partyName: body.vendorName || body.partyName || '',
+        taxType: body.taxType || 'CGST_SGST',
+        items: processedItems,
+        subtotal: Number(body.subtotal) || calcSubtotal,
+        taxAmount: Number(body.taxAmount || body.totalTaxAmount) || calcTax,
+        grandTotal: Number(body.grandTotal) || calcGrand,
+        receivedBy: body.receivedBy || 'Store Executive',
+        gateEntryNumber: body.gateEntryNumber || '',
+        challanInvoiceNumber: body.challanInvoiceNumber || '',
+        inwardDate: body.inwardDate || new Date().toISOString(),
+        documentType: body.documentType || 'Challan',
+        status: body.status || 'APPROVED',
+        remarks: body.remarks || '',
+        companyCode: tenantKey,
+        createdAt: new Date().toISOString()
+      };
+
+      await setFirebaseData(`companies/${tenantKey}/material_inward/${inwardId}`, newInward);
+
+      // Auto check if gate pass is fully returned
+      if (gpNumber) {
+        const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+        const passNum = String(gpNumber).toLowerCase().trim();
+        for (const [id, p] of Object.entries(passesObj)) {
+          const candidate = String(p.gatePassNumber || p.passNumber || p.passNo || id).toLowerCase().trim();
+          if (candidate === passNum) {
+            const allInwardsForPass = Object.values(inwardsObj);
+            allInwardsForPass.push(newInward);
+
+            const pItems = Array.isArray(p.items) ? p.items : [];
+            let allCompleted = pItems.length > 0;
+            let anyReceived = false;
+
+            pItems.forEach(item => {
+              const origQty = Number(item.originalQuantity ?? item.quantity ?? 0);
+              const itemDesc = (item.description || '').trim().toLowerCase();
+              const itemId = item._id || item.id;
+              const itemSn = item.serialNumber;
+              let totalRec = 0;
+
+              allInwardsForPass.forEach(inw => {
+                if (Array.isArray(inw.items)) {
+                  inw.items.forEach(inwItem => {
+                    const inwDesc = (inwItem.description || '').trim().toLowerCase();
+                    const inwOrigId = inwItem.originalItemId || inwItem.gatePassItemId || inwItem._id || inwItem.id;
+                    const inwSn = inwItem.serialNumber;
+
+                    let isMatch = false;
+                    if (itemId && inwOrigId && String(itemId) === String(inwOrigId)) {
+                      isMatch = true;
+                    } else if (itemDesc && inwDesc && itemDesc === inwDesc) {
+                      isMatch = true;
+                    } else if (itemSn !== undefined && itemSn !== null && inwSn !== undefined && inwSn !== null && Number(itemSn) === Number(inwSn)) {
+                      isMatch = true;
+                    }
+
+                    if (isMatch) {
+                      totalRec += Number(inwItem.receiveQty || inwItem.receivedQuantity || 0);
+                    }
+                  });
+                }
+              });
+
+              if (totalRec > 0) anyReceived = true;
+              if (totalRec < origQty) allCompleted = false;
+            });
+
+            if (allCompleted) {
+              p.returnStatus = 'FULLY_RETURNED';
+              p.gatePassStatus = 'CLOSED';
+            } else if (anyReceived) {
+              p.returnStatus = 'PARTIALLY_RETURNED';
+              p.gatePassStatus = 'OPEN';
+            }
+            await setFirebaseData(`companies/${tenantKey}/gate_passes/${id}`, p);
+            break;
+          }
+        }
+      }
+
+      await recordAuditLog(tenantKey, {
+        action: 'CREATE',
+        module: 'MATERIAL_INWARD',
+        description: `Material Inward receipt ${inwardNumber} recorded against Gate Pass ${gpNumber}`,
+        target: inwardNumber,
+        user: newInward.receivedBy
+      });
+
+      await recordNotification(tenantKey, {
+        title: 'Material Inward Processed',
+        message: `Material Inward ${inwardNumber} recorded for Gate Pass ${gpNumber}.`,
+        type: 'MATERIAL_INWARD_CREATED',
+        category: 'MATERIAL_INWARD',
+        priority: 'MEDIUM',
+        actionUrl: '/material-inward'
+      });
+
+      return new Response(JSON.stringify({ success: true, message: 'Material Inward receipt created successfully.', data: newInward }), { headers: corsHeaders });
+    }
+
+    // GET /api/material-inward
+    if (pathname.includes('/material-inward')) {
+      const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+      const inwardsList = Object.entries(inwardsObj).map(([id, m]) => ({ _id: id, id, ...m }));
+      return new Response(JSON.stringify({ success: true, data: inwardsList, receipts: inwardsList }), { headers: corsHeaders });
+    }
+
+    // ---------------------------------------------------------
+    // 16. NOTIFICATIONS ENDPOINTS (/api/notifications & /api/superadmin/notifications)
+    // ---------------------------------------------------------
+
+    // PATCH /api/notifications/:id/read or /api/superadmin/notifications/:id/read
+    if (pathname.includes('/notifications/') && pathname.endsWith('/read') && method === 'PATCH') {
+      const parts = pathname.split('/');
+      const notifId = parts[parts.length - 2];
+      const existing = await getFirebaseData(`companies/${tenantKey}/notifications/${notifId}`) || {};
+      existing.isRead = true;
+      existing.read = true;
+      existing.readAt = new Date().toISOString();
+      await setFirebaseData(`companies/${tenantKey}/notifications/${notifId}`, existing);
+      return new Response(JSON.stringify({ success: true, message: 'Notification marked as read', data: existing }), { headers: corsHeaders });
+    }
+
+    // PATCH /api/notifications/read-all or /api/superadmin/notifications/read-all
+    if (pathname.includes('/notifications/read-all') && method === 'PATCH') {
+      const notifsObj = await getFirebaseData(`companies/${tenantKey}/notifications`) || {};
+      for (const [id, n] of Object.entries(notifsObj)) {
+        if (!n.isRead) {
+          n.isRead = true;
+          n.read = true;
+          await setFirebaseData(`companies/${tenantKey}/notifications/${id}`, n);
+        }
+      }
+      return new Response(JSON.stringify({ success: true, message: 'All notifications marked as read' }), { headers: corsHeaders });
+    }
+
+    // DELETE /api/notifications/:id or /api/superadmin/notifications/:id
+    if (pathname.includes('/notifications/') && method === 'DELETE') {
+      const notifId = pathname.split('/').pop();
+      await deleteFirebaseData(`companies/${tenantKey}/notifications/${notifId}`);
+      return new Response(JSON.stringify({ success: true, message: 'Notification deleted' }), { headers: corsHeaders });
+    }
+
+    // GET /api/notifications or /api/superadmin/notifications
+    if (pathname.includes('/notifications')) {
+      let notifsObj = await getFirebaseData(`companies/${tenantKey}/notifications`) || {};
+      let notifsList = Object.entries(notifsObj).map(([id, n]) => ({ _id: id, id, ...n }));
+
+      // If no notifications yet, synthesize rich real operational notifications from existing records
+      if (notifsList.length === 0) {
+        const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+        const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+        
+        for (const [id, p] of Object.entries(passesObj)) {
+          const passNum = p.gatePassNumber || p.passNumber || p.passNo || id;
+          const party = p.companyName || p.partyName || p.vendorName || 'Vendor';
+          const isApp = p.status === 'APPROVED' || p.approvalStatus === 'Approved';
+          const notifId = 'notif_init_' + id;
+          const notif = {
+            _id: notifId,
+            id: notifId,
+            title: isApp ? 'Gate Pass Approved' : 'Gate Pass Created',
+            message: isApp 
+              ? `Gate Pass ${passNum} for ${party} has been approved and is active for Material Inward.`
+              : `Gate Pass ${passNum} for ${party} was created awaiting review.`,
+            type: isApp ? 'GATE_PASS_APPROVED' : 'GATE_PASS_CREATED',
+            category: 'GATE_PASS',
+            priority: isApp ? 'HIGH' : 'MEDIUM',
+            isRead: false,
+            read: false,
+            actionUrl: isApp ? '/material-inward' : '/gate-pass/manage',
+            createdAt: p.createdAt || new Date().toISOString()
+          };
+          await setFirebaseData(`companies/${tenantKey}/notifications/${notifId}`, notif);
+          notifsList.push(notif);
+        }
+
+        for (const [id, inw] of Object.entries(inwardsObj)) {
+          const inwNum = inw.inwardNumber || inw.inwardNo || id;
+          const notifId = 'notif_inw_' + id;
+          const notif = {
+            _id: notifId,
+            id: notifId,
+            title: 'Material Inward Recorded',
+            message: `Material Inward ${inwNum} received for Gate Pass ${inw.gatePassNumber || 'GP'}.`,
+            type: 'MATERIAL_INWARD_CREATED',
+            category: 'MATERIAL_INWARD',
+            priority: 'MEDIUM',
+            isRead: false,
+            read: false,
+            actionUrl: '/material-inward',
+            createdAt: inw.createdAt || new Date().toISOString()
+          };
+          await setFirebaseData(`companies/${tenantKey}/notifications/${notifId}`, notif);
+          notifsList.push(notif);
+        }
+      }
+
+      notifsList.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+      const isReadFilter = url.searchParams.get('isRead');
+      const catFilter = url.searchParams.get('category');
+      const prioFilter = url.searchParams.get('priority');
+      const search = (url.searchParams.get('search') || '').toLowerCase().trim();
+
+      let filtered = notifsList;
+      if (isReadFilter !== null && isReadFilter !== undefined && isReadFilter !== '') {
+        const boolVal = isReadFilter === 'true';
+        filtered = filtered.filter(n => Boolean(n.isRead || n.read) === boolVal);
+      }
+      if (catFilter) {
+        filtered = filtered.filter(n => String(n.category || '').toLowerCase() === catFilter.toLowerCase());
+      }
+      if (prioFilter) {
+        filtered = filtered.filter(n => String(n.priority || '').toLowerCase() === prioFilter.toLowerCase());
+      }
+      if (search) {
+        filtered = filtered.filter(n => 
+          (n.title && n.title.toLowerCase().includes(search)) ||
+          (n.message && n.message.toLowerCase().includes(search))
+        );
+      }
+
+      const page = parseInt(url.searchParams.get('page') || '1', 10);
+      const limit = parseInt(url.searchParams.get('limit') || '15', 10);
+      const start = (page - 1) * limit;
+      const paginated = filtered.slice(start, start + limit);
+      const unreadCount = notifsList.filter(n => !n.isRead && !n.read).length;
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: paginated,
+        notifications: paginated,
+        pagination: {
+          total: filtered.length,
+          pages: Math.ceil(filtered.length / limit) || 1,
+          currentPage: page,
+          limit
+        },
+        unreadCount
+      }), { headers: corsHeaders });
+    }
+
+    // ---------------------------------------------------------
+    // 17. AUDIT LOGS & ACTIVITY ENDPOINTS (/api/audit-logs, /api/dashboard/recent-activity)
+    // ---------------------------------------------------------
+    if (pathname.includes('/audit-logs') || pathname.includes('/dashboard/recent-activity')) {
+      let logsObj = await getFirebaseData(`companies/${tenantKey}/audit_logs`) || {};
+      let logsList = Object.entries(logsObj).map(([id, l]) => ({ _id: id, id, ...l }));
+
+      // If logs are empty, auto-populate from real records
+      if (logsList.length === 0) {
+        const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+        const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+        
+        for (const [id, p] of Object.entries(passesObj)) {
+          const passNum = p.gatePassNumber || p.passNumber || p.passNo || id;
+          const isApp = p.status === 'APPROVED' || p.approvalStatus === 'Approved';
+          
+          const createLog = {
+            _id: 'log_gp_create_' + id,
+            id: 'log_gp_create_' + id,
+            action: 'CREATE',
+            module: 'GATE_PASS',
+            description: `Gate Pass ${passNum} created for ${p.companyName || p.partyName || 'Vendor'}`,
+            target: passNum,
+            user: p.requestedBy || p.createdBy || 'Staff Member',
+            actor: p.requestedBy || p.createdBy || 'Staff Member',
+            actorRole: 'Operations Staff',
+            timestamp: p.createdAt || new Date().toISOString(),
+            createdAt: p.createdAt || new Date().toISOString()
+          };
+          logsList.push(createLog);
+          await setFirebaseData(`companies/${tenantKey}/audit_logs/${createLog._id}`, createLog);
+
+          if (isApp) {
+            const approveLog = {
+              _id: 'log_gp_app_' + id,
+              id: 'log_gp_app_' + id,
+              action: 'APPROVE',
+              module: 'GATE_PASS',
+              description: `Gate Pass ${passNum} approved by ${p.approvedBy || 'Store Manager'}`,
+              target: passNum,
+              user: p.approvedBy || 'Store Manager',
+              actor: p.approvedBy || 'Store Manager',
+              actorRole: 'Store Manager',
+              timestamp: p.approvedAt || p.createdAt || new Date().toISOString(),
+              createdAt: p.approvedAt || p.createdAt || new Date().toISOString()
+            };
+            logsList.push(approveLog);
+            await setFirebaseData(`companies/${tenantKey}/audit_logs/${approveLog._id}`, approveLog);
+          }
+        }
+
+        for (const [id, inw] of Object.entries(inwardsObj)) {
+          const inwNum = inw.inwardNumber || inw.inwardNo || id;
+          const inwLog = {
+            _id: 'log_inw_' + id,
+            id: 'log_inw_' + id,
+            action: 'CREATE',
+            module: 'MATERIAL_INWARD',
+            description: `Material Inward receipt ${inwNum} processed for Gate Pass ${inw.gatePassNumber || 'GP'}`,
+            target: inwNum,
+            user: inw.receivedBy || 'Store Executive',
+            actor: inw.receivedBy || 'Store Executive',
+            actorRole: 'Store Executive',
+            timestamp: inw.createdAt || new Date().toISOString(),
+            createdAt: inw.createdAt || new Date().toISOString()
+          };
+          logsList.push(inwLog);
+          await setFirebaseData(`companies/${tenantKey}/audit_logs/${inwLog._id}`, inwLog);
+        }
+      }
+
+      logsList.sort((a, b) => new Date(b.timestamp || b.createdAt || 0) - new Date(a.timestamp || a.createdAt || 0));
+
+      if (pathname.includes('/dashboard/recent-activity')) {
+        const recents = logsList.slice(0, 10).map(l => ({
+          _id: l._id,
+          id: l._id,
+          title: `${l.action} ${l.module ? l.module.replace('_', ' ') : 'EVENT'}`,
+          description: l.description,
+          timestamp: l.timestamp || l.createdAt,
+          type: l.module || 'SYSTEM',
+          user: l.user || l.actor || 'Staff'
+        }));
+        return new Response(JSON.stringify({ success: true, data: recents, activities: recents }), { headers: corsHeaders });
+      }
+
+      // Filtering for /audit-logs & /audit-logs/my-activity
+      const search = (url.searchParams.get('search') || '').toLowerCase().trim();
+      const moduleFilter = url.searchParams.get('module');
+      const actionFilter = url.searchParams.get('action');
+
+      let filtered = logsList;
+      if (moduleFilter) {
+        filtered = filtered.filter(l => String(l.module || '').toLowerCase() === moduleFilter.toLowerCase());
+      }
+      if (actionFilter) {
+        filtered = filtered.filter(l => String(l.action || '').toLowerCase() === actionFilter.toLowerCase());
+      }
+      if (search) {
+        filtered = filtered.filter(l => 
+          (l.description && l.description.toLowerCase().includes(search)) ||
+          (l.target && l.target.toLowerCase().includes(search)) ||
+          (l.user && l.user.toLowerCase().includes(search)) ||
+          (l.actor && l.actor.toLowerCase().includes(search))
+        );
+      }
+
+      if (pathname.endsWith('/export')) {
+        const csvRows = ['Timestamp,User,Role,Module,Action,Description,Target'];
+        filtered.forEach(l => {
+          const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+          csvRows.push([esc(l.createdAt || l.timestamp), esc(l.user || l.actor), esc(l.actorRole), esc(l.module), esc(l.action), esc(l.description), esc(l.target)].join(','));
+        });
+        return new Response(csvRows.join('\n'), {
+          headers: {
+            ...corsHeaders,
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="Audit_Logs.csv"'
+          }
+        });
+      }
+
+      const page = parseInt(url.searchParams.get('page') || '1', 10);
+      const limit = parseInt(url.searchParams.get('limit') || '15', 10);
+      const start = (page - 1) * limit;
+      const paginated = filtered.slice(start, start + limit);
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: paginated,
+        logs: paginated,
+        pagination: {
+          total: filtered.length,
+          pages: Math.ceil(filtered.length / limit) || 1,
+          currentPage: page,
+          limit
+        }
+      }), { headers: corsHeaders });
+    }
+
+    // ---------------------------------------------------------
+    // 18. REPORTS & MIS ENDPOINTS (/api/reports/*)
+    // ---------------------------------------------------------
+    if (pathname.includes('/reports')) {
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      const rawInwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+
+      // Filter active (non-cancelled) inward receipts for return calculation
+      const activeInwardList = Object.entries(rawInwardsObj).map(([id, inw]) => ({
+        _id: id,
+        id,
+        ...inw
+      })).filter(inw => {
+        const st = String(inw.status || '').toUpperCase();
+        return st !== 'CANCELLED';
+      });
+
+      // GET /api/reports/parties
+      if (pathname.endsWith('/reports/parties')) {
+        const partiesSet = new Set();
+        Object.values(passesObj).forEach(p => {
+          const name = p.companyName || p.partyName || p.vendorName;
+          if (name) partiesSet.add(name);
+        });
+        Object.values(rawInwardsObj).forEach(inw => {
+          const name = inw.partyName || inw.vendorName;
+          if (name) partiesSet.add(name);
+        });
+        const parties = Array.from(partiesSet).sort();
+        return new Response(JSON.stringify({ success: true, data: parties }), { headers: corsHeaders });
+      }
+
+      // Helper function to build dynamic gate passes with real inward cross-referencing
+      const buildDynamicPasses = () => {
+        return Object.entries(passesObj).map(([id, p]) => {
+          const passNum = String(p.gatePassNumber || p.passNumber || p.passNo || id).trim();
+          const passNumLower = passNum.toLowerCase();
+
+          // Find all inward receipts for this gate pass
+          const inwsForPass = activeInwardList.filter(inw => {
+            const mPass = String(inw.gatePassNumber || inw.gatePassNo || '').trim().toLowerCase();
+            return mPass === passNumLower || inw.gatePassId === id || inw.gatePassId === p._id;
+          });
+
+          const rawItems = Array.isArray(p.items) ? p.items : [];
+          const isReturnablePass = (p.passType || p.gatePassType || 'Returnable') === 'Returnable';
+
+          let totalQty = 0;
+          let totalReturnableQty = 0;
+          let totalReturnedQty = 0;
+          let totalTaxable = 0;
+
+          const dynamicItems = rawItems.map((item, idx) => {
+            const origQty = Number(item.originalQuantity ?? item.quantity ?? 0);
+            const isReturnable = item.returnable !== false || isReturnablePass;
+            const itemDesc = (item.description || '').trim().toLowerCase();
+            const itemId = item._id || item.id;
+            const itemSn = item.serialNumber !== undefined && item.serialNumber !== null ? Number(item.serialNumber) : (idx + 1);
+
+            let recQty = 0;
+            const itemAllocations = [];
+
+            if (isReturnable) {
+              inwsForPass.forEach(inw => {
+                const inwItems = Array.isArray(inw.items) ? inw.items : [];
+                inwItems.forEach(inwIt => {
+                  const inwDesc = (inwIt.description || '').trim().toLowerCase();
+                  const inwOrigId = inwIt.originalItemId || inwIt.gatePassItemId || inwIt._id || inwIt.id;
+                  const inwSn = inwIt.serialNumber !== undefined && inwIt.serialNumber !== null ? Number(inwIt.serialNumber) : null;
+
+                  let isMatch = false;
+                  if (itemId && inwOrigId && String(itemId) === String(inwOrigId)) {
+                    isMatch = true;
+                  } else if (itemDesc && inwDesc && itemDesc === inwDesc) {
+                    isMatch = true;
+                  } else if (itemSn !== null && inwSn !== null && itemSn === inwSn) {
+                    isMatch = true;
+                  }
+
+                  if (isMatch) {
+                    const q = Number(inwIt.receiveQty ?? inwIt.receivedQuantity ?? 0);
+                    if (q > 0) {
+                      const allocRate = Number(inwIt.rate) || itemRate || 0;
+                      const allocTaxable = (inwIt.taxableAmount !== undefined && inwIt.taxableAmount !== null && Number(inwIt.taxableAmount) > 0)
+                        ? Number(inwIt.taxableAmount)
+                        : Math.round(q * allocRate * 100) / 100;
+                      const allocGstPct = Number(inwIt.gstPercentage ?? 18);
+                      const allocGst = (inwIt.gstAmount !== undefined && inwIt.gstAmount !== null && Number(inwIt.gstAmount) > 0)
+                        ? Number(inwIt.gstAmount)
+                        : Math.round(allocTaxable * (allocGstPct / 100) * 100) / 100;
+                      const allocTotal = (inwIt.totalAmount !== undefined && inwIt.totalAmount !== null && Number(inwIt.totalAmount) > 0)
+                        ? Number(inwIt.totalAmount)
+                        : Math.round((allocTaxable + allocGst) * 100) / 100;
+
+                      recQty += q;
+                      itemAllocations.push({
+                        receiptId: inw._id || inw.id,
+                        inwardNumber: inw.inwardNumber || inw.inwardNo || 'INW',
+                        inwardDate: inw.inwardDate || inw.createdAt,
+                        receivedQuantity: q,
+                        rate: allocRate,
+                        taxableAmount: allocTaxable,
+                        gstPercentage: allocGstPct,
+                        gstAmount: allocGst,
+                        totalAmount: allocTotal,
+                        challanInvoiceNumber: inw.challanInvoiceNumber || '',
+                        gateEntryNumber: inw.gateEntryNumber || ''
+                      });
+                    }
+                  }
+                });
+              });
+            }
+
+            recQty = Math.min(origQty, recQty);
+            const balQty = Math.max(0, origQty - recQty);
+
+            totalQty += origQty;
+            if (isReturnable) {
+              totalReturnableQty += origQty;
+              totalReturnedQty += recQty;
+            }
+
+            const itemRate = Number(item.rate || 0);
+            const lineTaxable = origQty * itemRate;
+            totalTaxable += lineTaxable;
+
+            let itemReturnStatus = 'PENDING';
+            if (!isReturnable) itemReturnStatus = 'NON_RETURNABLE';
+            else if (recQty >= origQty && origQty > 0) itemReturnStatus = 'FULLY_RETURNED';
+            else if (recQty > 0) itemReturnStatus = 'PARTIALLY_RETURNED';
+            else itemReturnStatus = 'PENDING';
+
+            return {
+              ...item,
+              _id: itemId || `it_${idx}`,
+              serialNumber: itemSn,
+              description: item.description || '',
+              category: item.category || 'OCR',
+              quantity: origQty,
+              originalQuantity: origQty,
+              receivedQuantity: recQty,
+              returnedQuantity: recQty,
+              balanceQuantity: balQty,
+              balanceReturnableQuantity: balQty,
+              unit: item.uom || item.unit || 'Nos',
+              rate: itemRate,
+              taxableAmount: Math.round(lineTaxable * 100) / 100,
+              returnable: isReturnable,
+              itemReturnStatus,
+              allocations: itemAllocations
+            };
+          });
+
+          const balReturnableQty = Math.max(0, totalReturnableQty - totalReturnedQty);
+          let derivedReturnStatus = 'NO_INWARD';
+          if (String(p.gatePassStatus || '').toUpperCase() === 'CANCELLED' || String(p.status || '').toLowerCase() === 'cancelled') {
+            derivedReturnStatus = 'CANCELLED';
+          } else if (totalReturnableQty === 0) {
+            derivedReturnStatus = 'NO_INWARD';
+          } else if (balReturnableQty === 0 && totalReturnableQty > 0) {
+            derivedReturnStatus = 'FULLY_RETURNED';
+          } else if (totalReturnedQty > 0) {
+            derivedReturnStatus = 'PARTIALLY_RETURNED';
+          } else {
+            derivedReturnStatus = inwsForPass.length > 0 ? 'PARTIALLY_RETURNED' : 'PENDING';
+          }
+
+          const isClosed = derivedReturnStatus === 'FULLY_RETURNED' || String(p.gatePassStatus || '').toUpperCase() === 'CLOSED' || p.isClosed === true;
+          const derivedGatePassStatus = derivedReturnStatus === 'CANCELLED' ? 'CANCELLED' : (isClosed ? 'CLOSED' : (p.gatePassStatus || 'OPEN'));
+
+          const gstAmount = Math.round(totalTaxable * 0.18 * 100) / 100;
+          const grandTotal = Math.round((totalTaxable + gstAmount) * 100) / 100;
+
+          // Find final inward voucher if closed
+          let finalInwardNumber = '-';
+          let finalInwardDate = null;
+          if (inwsForPass.length > 0) {
+            const sortedInws = [...inwsForPass].sort((a, b) => new Date(b.inwardDate || b.createdAt) - new Date(a.inwardDate || a.createdAt));
+            finalInwardNumber = sortedInws[0].inwardNumber || sortedInws[0].inwardNo || '-';
+            finalInwardDate = sortedInws[0].inwardDate || sortedInws[0].createdAt;
+          }
+
+          return {
+            _id: id,
+            id,
+            gatePassNumber: passNum,
+            date: p.date || p.createdAt || new Date().toISOString(),
+            companyName: p.companyName || p.partyName || p.vendorName || 'General',
+            partyName: p.companyName || p.partyName || p.vendorName || 'General',
+            vendorAddress: p.vendorAddress || '',
+            vendorGstin: p.vendorGstin || '',
+            department: p.department || 'GENERAL',
+            vehicleNumber: p.vehicleNumber || '-',
+            driverName: p.driverName || '-',
+            purpose: p.purpose || '-',
+            passType: p.passType || 'Returnable',
+            materialType: p.passType || 'Returnable',
+            status: p.status || 'APPROVED',
+            gatePassStatus: derivedGatePassStatus,
+            returnStatus: derivedReturnStatus,
+            approvalStatus: p.approvalStatus || (derivedGatePassStatus === 'CANCELLED' ? 'Cancelled' : 'Approved'),
+            approvedBy: p.approvedBy || '',
+            approvedByDesignation: p.approvedByDesignation || '',
+            createdBy: p.createdBy || p.requestedBy || 'Store Executive',
+            createdByDesignation: p.createdByDesignation || '',
+            items: dynamicItems,
+            itemCount: dynamicItems.length,
+            totalQuantity: totalQty,
+            returnableQuantity: totalReturnableQty,
+            returnedQuantity: totalReturnedQty,
+            balanceReturnableQuantity: balReturnableQty,
+            taxableAmount: Math.round(totalTaxable * 100) / 100,
+            gstAmount,
+            totalGst: gstAmount,
+            grandTotal,
+            receiptCount: inwsForPass.length,
+            inwardReceipts: inwsForPass,
+            finalInwardNumber,
+            finalInwardDate,
+            expectedReturnDate: p.expectedReturnDate || null,
+            closureDate: isClosed ? (finalInwardDate || p.updatedAt || p.date) : null
+          };
+        });
+      };
+
+      // Filter and paginate helper
+      const params = Object.fromEntries(url.searchParams.entries());
+      const page = parseInt(params.page || '1', 10);
+      const pageSize = parseInt(params.pageSize || params.limit || '25', 10);
+
+      const filterByDates = (list, dateKey = 'date') => {
+        return list.filter(item => {
+          const d = new Date(item[dateKey]);
+          if (isNaN(d.getTime())) return true;
+          if (params.fromDate) {
+            const start = new Date(params.fromDate);
+            start.setHours(0, 0, 0, 0);
+            if (d < start) return false;
+          }
+          if (params.toDate) {
+            const end = new Date(params.toDate);
+            end.setHours(23, 59, 59, 999);
+            if (d > end) return false;
+          }
+          return true;
+        });
+      };
+
+      const dynamicPasses = buildDynamicPasses();
+
+      // REPORT 1: /api/reports/gate-pass
+      if (pathname.endsWith('/reports/gate-pass')) {
+        let list = filterByDates(dynamicPasses, 'date');
+
+        if (params.gatePassStatus && params.gatePassStatus !== 'All') {
+          list = list.filter(p => p.gatePassStatus === params.gatePassStatus);
+        }
+        if (params.returnStatus && params.returnStatus !== 'All') {
+          list = list.filter(p => p.returnStatus === params.returnStatus);
+        }
+        if (params.materialType && params.materialType !== 'All') {
+          const target = params.materialType === 'RETURNABLE' ? 'Returnable' : 'Non-Returnable';
+          list = list.filter(p => p.passType === target);
+        }
+        if (params.party && params.party !== 'All') {
+          list = list.filter(p => p.companyName === params.party);
+        }
+        if (params.gatePassNumber && params.gatePassNumber.trim()) {
+          const q = params.gatePassNumber.trim().toLowerCase();
+          list = list.filter(p => p.gatePassNumber.toLowerCase().includes(q));
+        }
+
+        list.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+        const kpis = {
+          totalGatePasses: list.length,
+          totalQuantity: list.reduce((s, p) => s + p.totalQuantity, 0),
+          returnableQuantity: list.reduce((s, p) => s + p.returnableQuantity, 0),
+          returnedQuantity: list.reduce((s, p) => s + p.returnedQuantity, 0),
+          balanceReturnableQuantity: list.reduce((s, p) => s + p.balanceReturnableQuantity, 0),
+          totalTaxableAmount: Math.round(list.reduce((s, p) => s + p.taxableAmount, 0) * 100) / 100,
+          totalGst: Math.round(list.reduce((s, p) => s + p.totalGst, 0) * 100) / 100,
+          grandTotal: Math.round(list.reduce((s, p) => s + p.grandTotal, 0) * 100) / 100,
+          openCount: list.filter(p => p.gatePassStatus === 'OPEN').length,
+          closedCount: list.filter(p => p.gatePassStatus === 'CLOSED').length,
+          cancelledCount: list.filter(p => p.gatePassStatus === 'CANCELLED').length,
+          pendingCount: list.filter(p => p.returnStatus === 'PENDING').length,
+          partiallyReturnedCount: list.filter(p => p.returnStatus === 'PARTIALLY_RETURNED').length,
+          fullyReturnedCount: list.filter(p => p.returnStatus === 'FULLY_RETURNED').length
+        };
+
+        const totalItems = list.length;
+        const totalPages = Math.ceil(totalItems / pageSize) || 1;
+        const paginated = list.slice((page - 1) * pageSize, page * pageSize);
+
+        return new Response(JSON.stringify({
+          success: true,
+          data: paginated,
+          records: paginated,
+          kpis,
+          pagination: { totalItems, currentPage: page, pageSize, totalPages }
+        }), { headers: corsHeaders });
+      }
+
+      // REPORT 2: /api/reports/material-inward
+      if (pathname.endsWith('/reports/material-inward')) {
+        let allInws = Object.entries(rawInwardsObj).map(([id, inw]) => {
+          const rawItems = Array.isArray(inw.items) ? inw.items : [];
+          let computedQty = 0;
+          let computedTaxable = 0;
+          let computedGst = 0;
+          let computedGrand = 0;
+          rawItems.forEach(it => {
+            const q = Number(it.receivedQuantity ?? it.receiveQty ?? 0);
+            const r = Number(it.rate ?? 0);
+            const tax = (it.taxableAmount !== undefined && it.taxableAmount !== null && Number(it.taxableAmount) > 0)
+              ? Number(it.taxableAmount)
+              : Math.round(q * r * 100) / 100;
+            const gstPct = Number(it.gstPercentage ?? 18);
+            const gst = (it.gstAmount !== undefined && it.gstAmount !== null && Number(it.gstAmount) > 0)
+              ? Number(it.gstAmount)
+              : Math.round(tax * (gstPct / 100) * 100) / 100;
+            const tot = (it.totalAmount !== undefined && it.totalAmount !== null && Number(it.totalAmount) > 0)
+              ? Number(it.totalAmount)
+              : Math.round((tax + gst) * 100) / 100;
+            computedQty += q;
+            computedTaxable += tax;
+            computedGst += gst;
+            computedGrand += tot;
+          });
+
+          const totalQuantity = (inw.totalQuantity !== undefined && inw.totalQuantity !== null && Number(inw.totalQuantity) > 0)
+            ? Number(inw.totalQuantity)
+            : (computedQty || (rawItems.length > 0 ? rawItems.reduce((s, it) => s + Number(it.receivedQuantity ?? it.receiveQty ?? 0), 0) : 0));
+          const subtotal = (inw.subtotal !== undefined && inw.subtotal !== null && Number(inw.subtotal) > 0)
+            ? Number(inw.subtotal)
+            : Math.round(computedTaxable * 100) / 100;
+          const taxAmount = (inw.taxAmount !== undefined && inw.taxAmount !== null && Number(inw.taxAmount) > 0)
+            ? Number(inw.taxAmount)
+            : ((inw.totalTaxAmount !== undefined && inw.totalTaxAmount !== null && Number(inw.totalTaxAmount) > 0)
+              ? Number(inw.totalTaxAmount)
+              : Math.round(computedGst * 100) / 100);
+          const grandTotal = (inw.grandTotal !== undefined && inw.grandTotal !== null && Number(inw.grandTotal) > 0)
+            ? Number(inw.grandTotal)
+            : Math.round((subtotal + taxAmount) * 100) / 100;
+
+          return {
+            _id: id,
+            id,
+            ...inw,
+            inwardNumber: inw.inwardNumber || inw.inwardNo || id,
+            inwardDate: inw.inwardDate || inw.createdAt,
+            partyName: inw.partyName || inw.vendorName || '-',
+            gatePassNumber: inw.gatePassNumber || inw.gatePassNo || '-',
+            itemsCount: rawItems.length,
+            totalQuantity,
+            receivedQuantity: totalQuantity,
+            subtotal,
+            taxAmount,
+            totalGst: taxAmount,
+            gstAmount: taxAmount,
+            grandTotal,
+            receiptStatus: inw.status || 'APPROVED'
+          };
+        });
+
+        let list = filterByDates(allInws, 'inwardDate');
+        if (params.party && params.party !== 'All') {
+          list = list.filter(r => r.partyName === params.party);
+        }
+        if (params.gatePassNumber && params.gatePassNumber.trim()) {
+          const q = params.gatePassNumber.trim().toLowerCase();
+          list = list.filter(r => r.gatePassNumber.toLowerCase().includes(q));
+        }
+        if (params.materialInwardNumber && params.materialInwardNumber.trim()) {
+          const q = params.materialInwardNumber.trim().toLowerCase();
+          list = list.filter(r => r.inwardNumber.toLowerCase().includes(q));
+        }
+        if (params.receiptStatus && params.receiptStatus !== 'All') {
+          list = list.filter(r => String(r.receiptStatus).toUpperCase() === params.receiptStatus.toUpperCase());
+        }
+
+        list.sort((a, b) => new Date(b.inwardDate) - new Date(a.inwardDate));
+
+        const kpis = {
+          totalReceipts: list.length,
+          totalReceivedQuantity: list.reduce((s, r) => s + r.totalQuantity, 0),
+          totalTaxableAmount: Math.round(list.reduce((s, r) => s + r.subtotal, 0) * 100) / 100,
+          totalGstAmount: Math.round(list.reduce((s, r) => s + r.taxAmount, 0) * 100) / 100,
+          grandTotal: Math.round(list.reduce((s, r) => s + r.grandTotal, 0) * 100) / 100,
+          distinctGatePasses: new Set(list.map(r => r.gatePassNumber).filter(Boolean)).size
+        };
+
+        const totalItems = list.length;
+        const totalPages = Math.ceil(totalItems / pageSize) || 1;
+        const paginated = list.slice((page - 1) * pageSize, page * pageSize);
+
+        return new Response(JSON.stringify({
+          success: true,
+          data: paginated,
+          records: paginated,
+          kpis,
+          pagination: { totalItems, currentPage: page, pageSize, totalPages }
+        }), { headers: corsHeaders });
+      }
+
+      // REPORT 3: /api/reports/returnable-material
+      if (pathname.endsWith('/reports/returnable-material')) {
+        let rows = [];
+        dynamicPasses.forEach(p => {
+          (p.items || []).filter(it => it.returnable).forEach((it, idx) => {
+            const passDate = new Date(p.date);
+            const now = new Date();
+            const daysPending = Math.max(0, Math.floor((now - passDate) / (1000 * 60 * 60 * 24)));
+
+            rows.push({
+              _id: `${p._id}_${idx}`,
+              gatePassId: p._id,
+              gatePassNumber: p.gatePassNumber,
+              date: p.date,
+              party: p.companyName,
+              companyName: p.companyName,
+              partyName: p.companyName,
+              itemName: it.description || '',
+              itemDescription: it.description || '',
+              category: it.category,
+              originalQuantity: it.originalQuantity,
+              returnableQuantity: it.originalQuantity,
+              returnedQuantity: it.returnedQuantity,
+              pendingQuantity: it.balanceQuantity,
+              balanceQuantity: it.balanceQuantity,
+              unit: it.unit,
+              rate: it.rate,
+              taxableAmount: it.taxableAmount,
+              returnStatus: it.itemReturnStatus,
+              daysPending,
+              expectedReturnDate: p.expectedReturnDate || null,
+              gatePassStatus: p.gatePassStatus
+            });
+          });
+        });
+
+        rows = filterByDates(rows, 'date');
+        if (params.party && params.party !== 'All') {
+          rows = rows.filter(r => r.companyName === params.party);
+        }
+        if (params.returnStatus && params.returnStatus !== 'All') {
+          rows = rows.filter(r => r.returnStatus === params.returnStatus);
+        }
+        if (params.gatePassNumber && params.gatePassNumber.trim()) {
+          const q = params.gatePassNumber.trim().toLowerCase();
+          rows = rows.filter(r => r.gatePassNumber.toLowerCase().includes(q));
+        }
+        if (params.item && params.item.trim()) {
+          const q = params.item.trim().toLowerCase();
+          rows = rows.filter(r => (r.itemDescription || r.itemName || '').toLowerCase().includes(q));
+        }
+
+        rows.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+        const kpis = {
+          totalReturnableItems: rows.length,
+          totalReturnableQuantity: rows.reduce((s, r) => s + r.originalQuantity, 0),
+          totalReturnedQuantity: rows.reduce((s, r) => s + r.returnedQuantity, 0),
+          totalPendingQuantity: rows.reduce((s, r) => s + r.balanceQuantity, 0),
+          fullyReturnedCount: rows.filter(r => r.returnStatus === 'FULLY_RETURNED').length,
+          partiallyReturnedCount: rows.filter(r => r.returnStatus === 'PARTIALLY_RETURNED').length,
+          pendingCount: rows.filter(r => r.returnStatus === 'PENDING').length
+        };
+
+        const totalItems = rows.length;
+        const totalPages = Math.ceil(totalItems / pageSize) || 1;
+        const paginated = rows.slice((page - 1) * pageSize, page * pageSize);
+
+        return new Response(JSON.stringify({
+          success: true,
+          data: paginated,
+          records: paginated,
+          kpis,
+          pagination: { totalItems, currentPage: page, pageSize, totalPages }
+        }), { headers: corsHeaders });
+      }
+
+      // REPORT 4: /api/reports/pending-returns
+      if (pathname.endsWith('/reports/pending-returns')) {
+        let rows = [];
+        dynamicPasses.forEach(p => {
+          (p.items || []).filter(it => it.returnable && it.balanceQuantity > 0).forEach((it, idx) => {
+            const passDate = new Date(p.date);
+            const now = new Date();
+            const daysPending = Math.max(0, Math.floor((now - passDate) / (1000 * 60 * 60 * 24)));
+
+            rows.push({
+              _id: `${p._id}_${idx}`,
+              gatePassId: p._id,
+              gatePassNumber: p.gatePassNumber,
+              date: p.date,
+              party: p.companyName,
+              companyName: p.companyName,
+              partyName: p.companyName,
+              itemName: it.description || '',
+              itemDescription: it.description || '',
+              category: it.category,
+              originalQuantity: it.originalQuantity,
+              returnableQuantity: it.originalQuantity,
+              returnedQuantity: it.returnedQuantity,
+              pendingQuantity: it.balanceQuantity,
+              balanceQuantity: it.balanceQuantity,
+              unit: it.unit,
+              daysPending,
+              expectedReturnDate: p.expectedReturnDate || null,
+              gatePassStatus: p.gatePassStatus
+            });
+          });
+        });
+
+        rows = filterByDates(rows, 'date');
+        if (params.party && params.party !== 'All') {
+          rows = rows.filter(r => r.companyName === params.party);
+        }
+        if (params.gatePassNumber && params.gatePassNumber.trim()) {
+          const q = params.gatePassNumber.trim().toLowerCase();
+          rows = rows.filter(r => r.gatePassNumber.toLowerCase().includes(q));
+        }
+        if (params.item && params.item.trim()) {
+          const q = params.item.trim().toLowerCase();
+          rows = rows.filter(r => (r.itemDescription || r.itemName || '').toLowerCase().includes(q));
+        }
+
+        rows.sort((a, b) => b.daysPending - a.daysPending);
+
+        const kpis = {
+          totalPendingItems: rows.length,
+          totalPendingQuantity: rows.reduce((s, r) => s + r.pendingQuantity, 0),
+          overdueCount: rows.filter(r => r.daysPending > 30).length,
+          criticalCount: rows.filter(r => r.daysPending > 60).length
+        };
+
+        const totalItems = rows.length;
+        const totalPages = Math.ceil(totalItems / pageSize) || 1;
+        const paginated = rows.slice((page - 1) * pageSize, page * pageSize);
+
+        return new Response(JSON.stringify({
+          success: true,
+          data: paginated,
+          records: paginated,
+          kpis,
+          pagination: { totalItems, currentPage: page, pageSize, totalPages }
+        }), { headers: corsHeaders });
+      }
+
+      // REPORT 5: /api/reports/gate-pass-closure
+      if (pathname.endsWith('/reports/gate-pass-closure')) {
+        let closedList = dynamicPasses.filter(p => p.gatePassStatus === 'CLOSED' || p.returnStatus === 'FULLY_RETURNED');
+        closedList = filterByDates(closedList, 'date');
+
+        if (params.party && params.party !== 'All') {
+          closedList = closedList.filter(p => p.companyName === params.party);
+        }
+        if (params.gatePassNumber && params.gatePassNumber.trim()) {
+          const q = params.gatePassNumber.trim().toLowerCase();
+          closedList = closedList.filter(p => p.gatePassNumber.toLowerCase().includes(q));
+        }
+
+        const rows = closedList.map(p => {
+          const passDate = new Date(p.date);
+          const closeDate = new Date(p.closureDate || p.date);
+          const daysToClose = Math.max(0, Math.floor((closeDate - passDate) / (1000 * 60 * 60 * 24)));
+          const finalInw = p.finalInwardNumber && p.finalInwardNumber !== '-' 
+            ? p.finalInwardNumber 
+            : (p.inwardReceipts && p.inwardReceipts.length > 0 
+                ? (p.inwardReceipts[p.inwardReceipts.length - 1].inwardNumber || p.inwardReceipts[p.inwardReceipts.length - 1].inwardNo) 
+                : '-');
+
+          return {
+            _id: p._id,
+            gatePassNumber: p.gatePassNumber,
+            date: p.date,
+            closureDate: p.closureDate,
+            daysToClose,
+            totalDaysToClose: daysToClose,
+            party: p.companyName,
+            companyName: p.companyName,
+            partyName: p.companyName,
+            totalQuantity: p.totalQuantity,
+            originalReturnableQuantity: p.returnableQuantity,
+            returnedQuantity: p.returnedQuantity,
+            totalReturnedQuantity: p.returnedQuantity,
+            finalInwardNumber: finalInw,
+            returnStatus: p.returnStatus || 'CLOSED',
+            gatePassStatus: p.gatePassStatus || 'CLOSED',
+            closedBy: p.approvedBy || p.createdBy || 'Store Executive'
+          };
+        });
+
+        rows.sort((a, b) => new Date(b.closureDate || b.date) - new Date(a.closureDate || a.date));
+
+        const kpis = {
+          totalClosedPasses: rows.length,
+          totalClosedQuantity: rows.reduce((s, r) => s + r.returnedQuantity, 0),
+          avgDaysToClose: rows.length > 0 ? Math.round(rows.reduce((s, r) => s + r.daysToClose, 0) / rows.length) : 0
+        };
+
+        const totalItems = rows.length;
+        const totalPages = Math.ceil(totalItems / pageSize) || 1;
+        const paginated = rows.slice((page - 1) * pageSize, page * pageSize);
+
+        return new Response(JSON.stringify({
+          success: true,
+          data: paginated,
+          records: paginated,
+          kpis,
+          pagination: { totalItems, currentPage: page, pageSize, totalPages }
+        }), { headers: corsHeaders });
+      }
+
+      // REPORT 6: /api/reports/party-summary
+      if (pathname.endsWith('/reports/party-summary')) {
+        const partyMap = {};
+        dynamicPasses.forEach(p => {
+          const party = p.companyName || 'General';
+          if (!partyMap[party]) {
+            partyMap[party] = {
+              _id: party,
+              party,
+              partyName: party,
+              totalGatePasses: 0,
+              totalInwards: 0,
+              totalReturnableQty: 0,
+              totalReturnedQty: 0,
+              totalPendingQty: 0,
+              totalTaxableAmount: 0,
+              totalGstAmount: 0,
+              grandTotal: 0,
+              pendingPasses: 0,
+              closedPasses: 0
+            };
+          }
+          partyMap[party].totalGatePasses += 1;
+          partyMap[party].totalReturnableQty += p.returnableQuantity;
+          partyMap[party].totalReturnedQty += p.returnedQuantity;
+          partyMap[party].totalPendingQty += p.balanceReturnableQuantity;
+          partyMap[party].totalTaxableAmount += p.taxableAmount;
+          partyMap[party].totalGstAmount += p.totalGst;
+          partyMap[party].grandTotal += p.grandTotal;
+          partyMap[party].totalInwards += p.receiptCount;
+          if (p.gatePassStatus === 'CLOSED' || p.returnStatus === 'FULLY_RETURNED') {
+            partyMap[party].closedPasses += 1;
+          } else {
+            partyMap[party].pendingPasses += 1;
+          }
+        });
+
+        let rows = Object.values(partyMap).map(r => ({
+          _id: r.party,
+          party: r.party,
+          partyName: r.partyName,
+          totalGatePasses: r.totalGatePasses,
+          openGatePasses: r.pendingPasses,
+          pendingPasses: r.pendingPasses,
+          closedGatePasses: r.closedPasses,
+          closedPasses: r.closedPasses,
+          totalReturnableQuantity: r.totalReturnableQty,
+          totalReturnedQuantity: r.totalReturnedQty,
+          totalPendingQuantity: r.totalPendingQty,
+          totalPendingQty: r.totalPendingQty,
+          taxableAmount: Math.round(r.totalTaxableAmount * 100) / 100,
+          gstPercentage: 18,
+          totalGst: Math.round(r.totalGstAmount * 100) / 100,
+          totalGrandTotal: Math.round(r.grandTotal * 100) / 100,
+          grandTotal: Math.round(r.grandTotal * 100) / 100
+        }));
+
+        if (params.party && params.party !== 'All') {
+          rows = rows.filter(r => r.partyName === params.party);
+        }
+        rows.sort((a, b) => b.totalGatePasses - a.totalGatePasses);
+
+        const kpis = {
+          totalParties: rows.length,
+          totalGatePasses: rows.reduce((s, r) => s + r.totalGatePasses, 0),
+          totalReturnableQuantity: rows.reduce((s, r) => s + r.totalReturnableQuantity, 0),
+          totalReturnedQuantity: rows.reduce((s, r) => s + r.totalReturnedQuantity, 0),
+          totalPendingQuantity: rows.reduce((s, r) => s + r.totalPendingQuantity, 0),
+          grandTotal: Math.round(rows.reduce((s, r) => s + r.grandTotal, 0) * 100) / 100
+        };
+
+        const totalItems = rows.length;
+        const totalPages = Math.ceil(totalItems / pageSize) || 1;
+        const paginated = rows.slice((page - 1) * pageSize, page * pageSize);
+
+        return new Response(JSON.stringify({
+          success: true,
+          data: paginated,
+          records: paginated,
+          kpis,
+          pagination: { totalItems, currentPage: page, pageSize, totalPages }
+        }), { headers: corsHeaders });
+      }
+
+      // REPORT 7: /api/reports/combined
+      if (pathname.endsWith('/reports/combined')) {
+        let rows = [];
+        dynamicPasses.forEach(p => {
+          (p.items || []).filter(it => it.returnable).forEach((it, idx) => {
+            const allocs = it.allocations && it.allocations.length > 0 ? it.allocations : [];
+            if (allocs.length > 0) {
+              allocs.forEach((alloc, aIdx) => {
+                const recQty = Number(alloc.receivedQuantity || 0);
+                const rateVal = Number(alloc.rate) || Number(it.rate) || 0;
+                const taxable = (alloc.taxableAmount !== undefined && alloc.taxableAmount !== null && Number(alloc.taxableAmount) > 0)
+                  ? Number(alloc.taxableAmount)
+                  : Math.round(recQty * rateVal * 100) / 100;
+                const gstPct = Number(alloc.gstPercentage ?? 18);
+                const gstAmt = (alloc.gstAmount !== undefined && alloc.gstAmount !== null && Number(alloc.gstAmount) > 0)
+                  ? Number(alloc.gstAmount)
+                  : Math.round(taxable * (gstPct / 100) * 100) / 100;
+                const grandTotal = (alloc.totalAmount !== undefined && alloc.totalAmount !== null && Number(alloc.totalAmount) > 0)
+                  ? Number(alloc.totalAmount)
+                  : Math.round((taxable + gstAmt) * 100) / 100;
+
+                rows.push({
+                  _id: `${p._id}_${idx}_${aIdx}`,
+                  gatePassId: p._id,
+                  gatePassNumber: p.gatePassNumber,
+                  date: p.date,
+                  party: p.companyName,
+                  companyName: p.companyName,
+                  partyName: p.companyName,
+                  itemDescription: it.description,
+                  itemName: it.description,
+                  category: it.category,
+                  originalQuantity: it.originalQuantity,
+                  returnableQuantity: it.originalQuantity,
+                  returnedQuantity: it.returnedQuantity,
+                  balanceQuantity: it.balanceQuantity,
+                  unit: it.unit,
+                  inwardNumber: alloc.inwardNumber || 'INW',
+                  inwardDate: alloc.inwardDate,
+                  gateEntryNumber: alloc.gateEntryNumber || '',
+                  challanInvoiceNumber: alloc.challanInvoiceNumber || '',
+                  receivedQuantity: recQty,
+                  rate: rateVal,
+                  taxableAmount: taxable,
+                  gstPercentage: gstPct,
+                  gstAmount: gstAmt,
+                  totalGst: gstAmt,
+                  grandTotal,
+                  returnStatus: it.itemReturnStatus,
+                  gatePassStatus: p.gatePassStatus
+                });
+              });
+            } else {
+              rows.push({
+                _id: `${p._id}_${idx}_0`,
+                gatePassId: p._id,
+                gatePassNumber: p.gatePassNumber,
+                date: p.date,
+                party: p.companyName,
+                companyName: p.companyName,
+                partyName: p.companyName,
+                itemDescription: it.description,
+                itemName: it.description,
+                category: it.category,
+                originalQuantity: it.originalQuantity,
+                returnableQuantity: it.originalQuantity,
+                returnedQuantity: 0,
+                balanceQuantity: it.balanceQuantity,
+                unit: it.unit,
+                inwardNumber: 'Pending Inward',
+                inwardDate: null,
+                gateEntryNumber: '-',
+                challanInvoiceNumber: '-',
+                receivedQuantity: 0,
+                rate: Number(it.rate) || 0,
+                taxableAmount: 0,
+                gstPercentage: 18,
+                gstAmount: 0,
+                totalGst: 0,
+                grandTotal: 0,
+                returnStatus: it.itemReturnStatus,
+                gatePassStatus: p.gatePassStatus
+              });
+            }
+          });
+        });
+
+        rows = filterByDates(rows, 'date');
+        if (params.party && params.party !== 'All') {
+          rows = rows.filter(r => r.companyName === params.party);
+        }
+        if (params.returnStatus && params.returnStatus !== 'All') {
+          rows = rows.filter(r => r.returnStatus === params.returnStatus);
+        }
+        if (params.gatePassNumber && params.gatePassNumber.trim()) {
+          const q = params.gatePassNumber.trim().toLowerCase();
+          rows = rows.filter(r => r.gatePassNumber.toLowerCase().includes(q));
+        }
+
+        rows.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+        const kpis = {
+          totalItems: rows.length,
+          totalOriginalQty: rows.reduce((s, r) => s + r.originalQuantity, 0),
+          totalReturnedQty: rows.reduce((s, r) => s + r.returnedQuantity, 0),
+          totalPendingQty: rows.reduce((s, r) => s + r.balanceQuantity, 0),
+          fullyReturnedCount: rows.filter(r => r.returnStatus === 'FULLY_RETURNED').length,
+          pendingCount: rows.filter(r => r.returnStatus === 'PENDING').length
+        };
+
+        const totalItems = rows.length;
+        const totalPages = Math.ceil(totalItems / pageSize) || 1;
+        const paginated = rows.slice((page - 1) * pageSize, page * pageSize);
+
+        return new Response(JSON.stringify({
+          success: true,
+          data: paginated,
+          records: paginated,
+          kpis,
+          pagination: { totalItems, currentPage: page, pageSize, totalPages }
+        }), { headers: corsHeaders });
+      }
+    }
+
+    // Fallback operational endpoints
+    return new Response(JSON.stringify({ success: true, message: 'Maruti Denim Edge API active', users: [], roles: [], gatePasses: [], data: [] }), { headers: corsHeaders });
+
+  } catch (err) {
+    return new Response(JSON.stringify({ success: false, message: 'Cloudflare Edge API Error', error: err.message }), { status: 500, headers: corsHeaders });
+  }
+}
