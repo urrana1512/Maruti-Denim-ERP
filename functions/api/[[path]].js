@@ -1889,3 +1889,1894 @@ export async function onRequest(context) {
         department: String(department).trim(),
         designation: String(designation).trim(),
         appliedRole: selectedRoleCode,
+        roleCode: selectedRoleCode,
+        roleName: selectedRoleName,
+        verified: false,
+        companyCode: tenantKey,
+        createdAt: new Date().toISOString()
+      });
+
+      // Dispatch live email to Gmail inbox with company context
+      const mailRes = await sendLiveEmail({
+        to: cleanEmail,
+        subject: `${currentCompany.name} - Email Verification Code`,
+        name: String(name).trim(),
+        rawOtp,
+        companyCode: tenantKey
+      }, context.env);
+
+      if (!mailRes || !mailRes.success) {
+        return new Response(JSON.stringify({
+          success: false,
+          message: mailRes?.error || 'Failed to send verification email to your Gmail address. Please verify your email address.'
+        }), { status: 400, headers: corsHeaders });
+      }
+
+      const registrationToken = await signJwt({ email: cleanEmail, companyCode: tenantKey, step: 1, purpose: 'REGISTRATION' }, getJwtSecret(), 900);
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: `Verification code sent to ${maskEmail(cleanEmail)}. Please check your email inbox (or Spam folder).`,
+        registrationToken,
+        maskedEmail: maskEmail(cleanEmail),
+        expiresInSeconds: 600
+      }), { headers: corsHeaders });
+    }
+
+    // 5b. REGISTRATION RESEND OTP
+    if (pathname.includes('/register/resend-otp')) {
+      const { registrationToken } = body;
+      if (!registrationToken) {
+        return new Response(JSON.stringify({ success: false, message: 'Registration token required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const decoded = await verifyJwt(registrationToken);
+      if (!decoded || decoded.purpose !== 'REGISTRATION') {
+        return new Response(JSON.stringify({ success: false, message: 'Registration session expired. Please restart registration.' }), { status: 401, headers: corsHeaders });
+      }
+
+      const email = decoded.email;
+      const targetTenantKey = resolveTenantKey(decoded.companyCode || tenantKey);
+      const keyEmail = email.replace(/[^a-zA-Z0-9]/g, '_');
+      const otpRecord = await getFirebaseData(`companies/${targetTenantKey}/otps/${keyEmail}`);
+
+      if (!otpRecord) {
+        return new Response(JSON.stringify({ success: false, message: 'Registration details not found. Please restart registration.' }), { status: 404, headers: corsHeaders });
+      }
+
+      const rawOtp = String(Math.floor(100000 + Math.random() * 900000));
+      const hashedOtp = await hashOtp(rawOtp);
+
+      otpRecord.otp = rawOtp;
+      otpRecord.otpHash = hashedOtp;
+      otpRecord.verified = false;
+      otpRecord.updatedAt = new Date().toISOString();
+
+      await setFirebaseData(`companies/${targetTenantKey}/otps/${keyEmail}`, otpRecord);
+
+      const mailRes = await sendLiveEmail({
+        to: email,
+        subject: `${currentCompany.name} - Email Verification Code (Resent)`,
+        name: otpRecord.name || String(email).split('@')[0],
+        rawOtp,
+        companyCode: targetTenantKey
+      }, context.env);
+
+      if (!mailRes || !mailRes.success) {
+        return new Response(JSON.stringify({
+          success: false,
+          message: mailRes?.error || 'Failed to resend verification email. Please try again.'
+        }), { status: 400, headers: corsHeaders });
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: `A fresh verification code has been sent to ${maskEmail(email)}.`,
+        maskedEmail: maskEmail(email),
+        expiresInSeconds: 600
+      }), { headers: corsHeaders });
+    }
+
+    // 5c. FORGOT PASSWORD STEP 1 REQUEST
+    if (pathname.includes('/forgot-password/step1-request')) {
+      const { email } = body;
+      if (!email) {
+        return new Response(JSON.stringify({ success: false, message: 'Email address is required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const cleanEmail = String(email).toLowerCase().trim();
+      const usersData = await getFirebaseData(`companies/${tenantKey}/users`) || {};
+      let foundUser = null;
+
+      for (const [id, u] of Object.entries(usersData)) {
+        if (u && String(u.email).toLowerCase().trim() === cleanEmail) {
+          foundUser = u;
+          break;
+        }
+      }
+
+      const rawOtp = String(Math.floor(100000 + Math.random() * 900000));
+      const hashedOtp = await hashOtp(rawOtp);
+      const keyEmail = cleanEmail.replace(/[^a-zA-Z0-9]/g, '_');
+
+      await setFirebaseData(`companies/${tenantKey}/otps/fp_${keyEmail}`, {
+        email: cleanEmail,
+        otp: rawOtp,
+        otpHash: hashedOtp,
+        name: foundUser?.name || cleanEmail.split('@')[0],
+        purpose: 'FORGOT_PASSWORD',
+        verified: false,
+        createdAt: new Date().toISOString()
+      });
+
+      if (foundUser) {
+        await sendLiveEmail({
+          to: cleanEmail,
+          subject: `${currentCompany.name} - Password Reset OTP Code`,
+          name: foundUser.name || cleanEmail.split('@')[0],
+          rawOtp,
+          companyCode: tenantKey
+        }, context.env);
+      }
+
+      const resetRequestToken = await signJwt({ email: cleanEmail, companyCode: tenantKey, step: 1, purpose: 'FORGOT_PASSWORD' }, getJwtSecret(), 900);
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: `If ${maskEmail(cleanEmail)} is registered, a single-use OTP was sent to your email.`,
+        resetRequestToken,
+        maskedEmail: maskEmail(cleanEmail),
+        expiresInSeconds: 600
+      }), { headers: corsHeaders });
+    }
+
+    // 5d. FORGOT PASSWORD STEP 2 VERIFY OTP
+    if (pathname.includes('/forgot-password/step2-verify-otp')) {
+      const { resetRequestToken, otp } = body;
+      if (!resetRequestToken || !otp) {
+        return new Response(JSON.stringify({ success: false, message: 'Reset token and OTP are required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const decoded = await verifyJwt(resetRequestToken);
+      if (!decoded || decoded.purpose !== 'FORGOT_PASSWORD') {
+        return new Response(JSON.stringify({ success: false, message: 'Invalid or expired reset session. Please restart.' }), { status: 401, headers: corsHeaders });
+      }
+
+      const email = decoded.email;
+      const keyEmail = email.replace(/[^a-zA-Z0-9]/g, '_');
+      const otpRecord = await getFirebaseData(`companies/${tenantKey}/otps/fp_${keyEmail}`);
+
+      if (!otpRecord) {
+        return new Response(JSON.stringify({ success: false, message: 'No active OTP verification session found.' }), { status: 404, headers: corsHeaders });
+      }
+
+      const inputOtp = String(otp).trim();
+      const computedHash = await hashOtp(inputOtp);
+      const isMatch = (otpRecord.otp && inputOtp === String(otpRecord.otp).trim()) || (otpRecord.otpHash && computedHash === otpRecord.otpHash);
+
+      if (!isMatch) {
+        return new Response(JSON.stringify({ success: false, message: 'Invalid verification code.' }), { status: 400, headers: corsHeaders });
+      }
+
+      otpRecord.verified = true;
+      await setFirebaseData(`companies/${tenantKey}/otps/fp_${keyEmail}`, otpRecord);
+
+      const verifiedResetToken = await signJwt({ email, companyCode: tenantKey, step: 2, purpose: 'FORGOT_PASSWORD_VERIFIED' }, getJwtSecret(), 900);
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: 'OTP code verified successfully!',
+        verifiedResetToken
+      }), { headers: corsHeaders });
+    }
+
+    // 5e. FORGOT PASSWORD RESEND OTP
+    if (pathname.includes('/forgot-password/resend-otp')) {
+      const { resetRequestToken } = body;
+      if (!resetRequestToken) {
+        return new Response(JSON.stringify({ success: false, message: 'Reset token required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const decoded = await verifyJwt(resetRequestToken);
+      if (!decoded || decoded.purpose !== 'FORGOT_PASSWORD') {
+        return new Response(JSON.stringify({ success: false, message: 'Reset session expired.' }), { status: 401, headers: corsHeaders });
+      }
+
+      const email = decoded.email;
+      const keyEmail = email.replace(/[^a-zA-Z0-9]/g, '_');
+      const rawOtp = String(Math.floor(100000 + Math.random() * 900000));
+      const hashedOtp = await hashOtp(rawOtp);
+
+      await setFirebaseData(`companies/${tenantKey}/otps/fp_${keyEmail}`, {
+        email,
+        otp: rawOtp,
+        otpHash: hashedOtp,
+        purpose: 'FORGOT_PASSWORD',
+        verified: false,
+        updatedAt: new Date().toISOString()
+      });
+
+      await sendLiveEmail({
+        to: email,
+        subject: `${currentCompany.name} - Password Reset OTP Code (Resent)`,
+        name: email.split('@')[0],
+        rawOtp,
+        companyCode: tenantKey
+      }, context.env);
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: `Fresh OTP code sent to ${maskEmail(email)}.`,
+        maskedEmail: maskEmail(email),
+        expiresInSeconds: 600
+      }), { headers: corsHeaders });
+    }
+
+    // 5f. FORGOT PASSWORD STEP 3 RESET PASSWORD
+    if (pathname.includes('/forgot-password/step3-reset-password')) {
+      const { verifiedResetToken, newPassword, confirmPassword } = body;
+      if (!verifiedResetToken || !newPassword || !confirmPassword) {
+        return new Response(JSON.stringify({ success: false, message: 'Verified token and passwords required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      if (newPassword !== confirmPassword) {
+        return new Response(JSON.stringify({ success: false, message: 'Passwords do not match.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const decoded = await verifyJwt(verifiedResetToken);
+      if (!decoded || decoded.purpose !== 'FORGOT_PASSWORD_VERIFIED') {
+        return new Response(JSON.stringify({ success: false, message: 'Session expired. Please restart password reset.' }), { status: 401, headers: corsHeaders });
+      }
+
+      const email = decoded.email;
+      const usersData = await getFirebaseData(`companies/${tenantKey}/users`) || {};
+      let userId = null;
+      let userObj = null;
+
+      for (const [id, u] of Object.entries(usersData)) {
+        if (u && String(u.email).toLowerCase().trim() === email) {
+          userId = id;
+          userObj = u;
+          break;
+        }
+      }
+
+      if (!userId || !userObj) {
+        return new Response(JSON.stringify({ success: false, message: 'User account not found.' }), { status: 404, headers: corsHeaders });
+      }
+
+      userObj.password = newPassword;
+      userObj.updatedAt = new Date().toISOString();
+      await setFirebaseData(`companies/${tenantKey}/users/${userId}`, userObj);
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: 'Password reset successfully! You can now log in with your new password.'
+      }), { headers: corsHeaders });
+    }
+
+    // 6. REGISTRATION STEP 2 VERIFY OTP
+    if (pathname.includes('/register/step2-verify-otp')) {
+      const { registrationToken, otp } = body;
+      if (!registrationToken || !otp) {
+        return new Response(JSON.stringify({ success: false, message: 'Registration token and 6-digit OTP code are required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const decoded = await verifyJwt(registrationToken);
+      if (!decoded || decoded.purpose !== 'REGISTRATION') {
+        return new Response(JSON.stringify({ success: false, message: 'Invalid or expired registration session. Please restart registration.' }), { status: 401, headers: corsHeaders });
+      }
+
+      const email = decoded.email;
+      const targetTenantKey = resolveTenantKey(decoded.companyCode || tenantKey);
+      const keyEmail = email.replace(/[^a-zA-Z0-9]/g, '_');
+      const otpRecord = await getFirebaseData(`companies/${targetTenantKey}/otps/${keyEmail}`);
+
+      if (!otpRecord) {
+        return new Response(JSON.stringify({ success: false, message: 'No active OTP verification session found. Please restart registration.' }), { status: 404, headers: corsHeaders });
+      }
+
+      const inputOtp = String(otp).trim();
+      const computedHash = await hashOtp(inputOtp);
+
+      const isMatch = (otpRecord.otp && inputOtp === String(otpRecord.otp).trim()) ||
+                      (otpRecord.otpHash && computedHash && computedHash === otpRecord.otpHash);
+
+      if (!isMatch) {
+        return new Response(JSON.stringify({ success: false, message: 'Invalid verification code. Please check your OTP code.' }), { status: 400, headers: corsHeaders });
+      }
+
+      otpRecord.verified = true;
+      await setFirebaseData(`companies/${targetTenantKey}/otps/${keyEmail}`, otpRecord);
+
+      const verifiedRegistrationToken = await signJwt({ email, companyCode: targetTenantKey, step: 2, purpose: 'REGISTRATION_VERIFIED' }, getJwtSecret(), 900);
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: 'Email address verified successfully!',
+        verifiedRegistrationToken
+      }), { headers: corsHeaders });
+    }
+
+    // 7. REGISTRATION STEP 3 CREATE PASSWORD
+    if (pathname.includes('/register/step3-create-password')) {
+      const { verifiedRegistrationToken, password, confirmPassword } = body;
+      if (!verifiedRegistrationToken || !password || !confirmPassword) {
+        return new Response(JSON.stringify({ success: false, message: 'Verified token, password, and confirm password are required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      if (password !== confirmPassword) {
+        return new Response(JSON.stringify({ success: false, message: 'Passwords do not match.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const decoded = await verifyJwt(verifiedRegistrationToken);
+      if (!decoded || decoded.purpose !== 'REGISTRATION_VERIFIED') {
+        return new Response(JSON.stringify({ success: false, message: 'Session expired or invalid. Please verify email again.' }), { status: 401, headers: corsHeaders });
+      }
+
+      const email = decoded.email;
+      const targetTenantKey = resolveTenantKey(decoded.companyCode || tenantKey);
+      const keyEmail = email.replace(/[^a-zA-Z0-9]/g, '_');
+      const otpRecord = await getFirebaseData(`companies/${targetTenantKey}/otps/${keyEmail}`);
+      const userId = 'usr_' + Date.now();
+
+      const roleCode = otpRecord?.roleCode || otpRecord?.appliedRole || 'department_staff';
+      const roleName = otpRecord?.roleName || ROLE_NAMES_MAP[roleCode] || 'Department Staff';
+
+      const newUser = {
+        _id: userId,
+        id: userId,
+        name: otpRecord?.name || email.split('@')[0],
+        email,
+        phone: otpRecord?.phone || '',
+        department: otpRecord?.department || '',
+        designation: otpRecord?.designation || '',
+        password,
+        roleName: roleName,
+        roleCode: roleCode,
+        appliedRole: roleCode,
+        status: 'PENDING_APPROVAL',
+        companyCode: targetTenantKey,
+        isEmailVerified: true,
+        createdAt: new Date().toISOString()
+      };
+
+      await setFirebaseData(`companies/${targetTenantKey}/users/${userId}`, newUser);
+
+      // Dispatch Pending Admin Approval email to user
+      await sendLiveEmail({
+        to: email,
+        subject: `Registration Submitted - Pending Admin Approval | ${currentCompany.name}`,
+        name: newUser.name,
+        emailType: 'PENDING_APPROVAL',
+        user: newUser,
+        companyCode: targetTenantKey
+      }, context.env).catch(err => console.warn('Pending approval email send warning:', err));
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: 'Registration completed successfully! Your account is now pending Admin approval. A confirmation email has been sent to your inbox.',
+        userStatus: 'PENDING_APPROVAL'
+      }), { headers: corsHeaders });
+    }
+
+    // 8. ADMIN PANEL & USER MANAGEMENT ENDPOINTS
+
+    // GET /api/admin/dashboard-stats
+    if (pathname.includes('/admin/dashboard-stats')) {
+      const [usersObj, passesObj, inwardsObj, logsObj] = await Promise.all([
+        getFirebaseData(`companies/${tenantKey}/users`),
+        getFirebaseData(`companies/${tenantKey}/gate_passes`),
+        getFirebaseData(`companies/${tenantKey}/material_inward`),
+        getFirebaseData(`companies/${tenantKey}/audit_logs`)
+      ]);
+
+      const usersList = Object.entries(usersObj || {}).map(([id, u]) => ({ _id: id, id, ...u }));
+      const activeInwardsList = Object.entries(inwardsObj || {})
+        .map(([id, m]) => ({ _id: id, id, ...m }))
+        .filter(m => String(m.status || '').toUpperCase() !== 'CANCELLED');
+
+      const passesList = Object.entries(passesObj || {}).map(([id, p]) => {
+        const passNumLower = String(p.gatePassNumber || p.passNumber || p.passNo || id).trim().toLowerCase();
+        const inwsForPass = activeInwardsList.filter(m => {
+          const mGp = String(m.gatePassNumber || m.gatePassNo || '').trim().toLowerCase();
+          return mGp === passNumLower || mGp === id.toLowerCase() || m.gatePassId === id;
+        });
+        const isRet = String(p.passType || p.type || 'Returnable').toLowerCase() === 'returnable';
+        const rawItems = Array.isArray(p.items) ? p.items : [];
+        let totRet = 0;
+        let totRec = 0;
+        rawItems.forEach(it => {
+          const orig = Number(it.originalQuantity ?? it.quantity ?? 0);
+          if (it.returnable !== false || isRet) {
+            totRet += orig;
+            let recThis = 0;
+            const itDesc = (it.description || '').trim().toLowerCase();
+            const itId = it._id || it.id;
+            inwsForPass.forEach(inw => {
+              (inw.items || []).forEach(inwIt => {
+                const inwDesc = (inwIt.description || '').trim().toLowerCase();
+                const inwId = inwIt.originalItemId || inwIt.gatePassItemId || inwIt._id || inwIt.id;
+                if ((itId && inwId && String(itId) === String(inwId)) || (itDesc && inwDesc && itDesc === inwDesc)) {
+                  recThis += Number(inwIt.receivedQuantity ?? inwIt.receiveQty ?? 0);
+                }
+              });
+            });
+            totRec += Math.min(orig, recThis);
+          }
+        });
+        const totalPendingQty = Math.max(0, totRet - totRec);
+        let returnStatus = 'PENDING';
+        if (String(p.gatePassStatus || '').toUpperCase() === 'CANCELLED' || String(p.status || '').toLowerCase() === 'cancelled') {
+          returnStatus = 'CANCELLED';
+        } else if (p.gatePassStatus === 'CLOSED' || p.status === 'closed' || (totalPendingQty === 0 && totRet > 0)) {
+          returnStatus = 'FULLY_RETURNED';
+        } else if (totRec > 0) {
+          returnStatus = 'PARTIALLY_RETURNED';
+        }
+        const isClosed = returnStatus === 'FULLY_RETURNED' || p.gatePassStatus === 'CLOSED' || p.status === 'closed';
+        const gatePassStatus = returnStatus === 'CANCELLED' ? 'CANCELLED' : (isClosed ? 'CLOSED' : (p.gatePassStatus || 'OPEN'));
+
+        return {
+          _id: id,
+          id,
+          ...p,
+          gatePassNumber: p.gatePassNumber || p.passNumber || p.passNo || id,
+          returnStatus,
+          gatePassStatus,
+          isClosed,
+          totalPendingQty
+        };
+      });
+
+      const totalGatePasses = passesList.length;
+      const pendingApprovalCount = passesList.filter(p => p.approvalStatus === 'Pending' || String(p.status || '').toUpperCase() === 'PENDING').length;
+      const approvedGatePasses = passesList.filter(p => p.approvalStatus === 'Approved' || String(p.status || '').toUpperCase() === 'APPROVED').length;
+      const closedGatePasses = passesList.filter(p => p.isClosed).length;
+      const activeGatePasses = passesList.filter(p => !p.isClosed && p.gatePassStatus !== 'CANCELLED').length;
+      const activeReturnables = passesList.filter(p => p.totalPendingQty > 0 && p.gatePassStatus !== 'CANCELLED').length;
+      const pendingGatePasses = passesList.filter(p => p.returnStatus === 'PENDING' && p.gatePassStatus !== 'CANCELLED').length;
+
+      const pendingUsersList = usersList
+        .filter(u => u.status === 'PENDING_APPROVAL')
+        .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+      const recentActivities = Object.entries(logsObj || {})
+        .map(([id, l]) => ({
+          _id: id,
+          id,
+          ...l,
+          userName: l.userName || l.user || l.actor || 'Staff',
+          userEmail: l.userEmail || '',
+          details: l.details && Object.keys(l.details).length > 0 ? l.details : { description: l.description, target: l.target },
+          createdAt: l.createdAt || l.timestamp || new Date().toISOString()
+        }))
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        .slice(0, 10);
+
+      const recentGatePasses = [...passesList]
+        .sort((a, b) => new Date(b.createdAt || b.date || 0) - new Date(a.createdAt || a.date || 0))
+        .slice(0, 6);
+
+      return new Response(JSON.stringify({
+        success: true,
+        stats: {
+          totalGatePasses,
+          activeGatePasses,
+          pendingGatePasses,
+          approvedGatePasses,
+          activeReturnables,
+          closedGatePasses,
+          totalUsers: usersList.length,
+          pendingUserApprovals: pendingUsersList.length
+        },
+        pendingUsersList,
+        recentGatePasses,
+        recentActivities,
+        returnableBreakdown: [
+          { name: 'Pending Approval', value: pendingApprovalCount, color: '#7C3AED' },
+          { name: 'Approved & Active', value: activeGatePasses, color: '#0EA5E9' },
+          { name: 'Returnable Out', value: activeReturnables, color: '#F59E0B' },
+          { name: 'Fully Closed', value: closedGatePasses, color: '#10B981' }
+        ]
+      }), { headers: corsHeaders });
+    }
+
+    // POST /api/admin/gate-passes/:id/force-close
+    if (pathname.includes('/admin/gate-passes/') && pathname.endsWith('/force-close') && method === 'POST') {
+      const parts = pathname.split('/');
+      const passId = parts[parts.length - 2];
+      const pass = await getFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`);
+      if (!pass) {
+        return new Response(JSON.stringify({ success: false, message: 'Gate pass not found.' }), { status: 404, headers: corsHeaders });
+      }
+
+      const reason = (body.reason || 'Force closed by Company Administrator').trim();
+      const updatedPass = {
+        ...pass,
+        status: 'closed',
+        gatePassStatus: 'CLOSED',
+        returnStatus: 'FULLY_RETURNED',
+        isClosed: true,
+        forceClosed: true,
+        forceCloseReason: reason,
+        closedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      await setFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`, updatedPass);
+
+      const gpNum = updatedPass.gatePassNumber || updatedPass.passNumber || passId;
+      await recordAuditLog(tenantKey, {
+        action: 'FORCE_CLOSE',
+        module: 'GATE_PASS',
+        description: `Gate Pass ${gpNum} force closed by Company Admin. Reason: ${reason}`,
+        target: gpNum,
+        user: 'Company Admin',
+        details: { reason }
+      });
+
+      await recordNotification(tenantKey, {
+        title: 'Gate Pass Force Closed',
+        message: `Gate Pass ${gpNum} was force closed by Company Admin (${reason}).`,
+        type: 'GATE_PASS_CLOSED',
+        category: 'GATE_PASS',
+        priority: 'HIGH',
+        actionUrl: '/gate-pass/manage'
+      });
+
+      return new Response(JSON.stringify({ success: true, message: `Gate Pass ${gpNum} has been force closed.`, data: updatedPass }), { headers: corsHeaders });
+    }
+
+    // DELETE /api/admin/users/:id (Delete User)
+    if (pathname.includes('/admin/users/') && method === 'DELETE') {
+      const userId = pathname.split('/').pop();
+      const existing = await getFirebaseData(`companies/${tenantKey}/users/${userId}`) || {};
+      await deleteFirebaseData(`companies/${tenantKey}/users/${userId}`);
+
+      await recordAuditLog(tenantKey, {
+        action: 'USER_DELETED',
+        module: 'USER',
+        description: `User account ${existing.email || userId} deleted by Company Admin`,
+        target: existing.email || userId,
+        user: 'Company Admin'
+      });
+
+      if (existing && existing.email) {
+        await sendLiveEmail({
+          to: existing.email,
+          subject: `Account Removal Notice - ${currentCompany.name}`,
+          name: existing.name || existing.email.split('@')[0],
+          emailType: 'ACCOUNT_DELETED',
+          user: existing,
+          companyCode: tenantKey
+        }, context.env).catch(err => console.warn('Account deleted email error:', err));
+      }
+
+      return new Response(JSON.stringify({ success: true, message: `User account '${existing.name || existing.email || userId}' deleted successfully. Notification email sent.` }), { headers: corsHeaders });
+    }
+
+    // POST /api/admin/users/:id/approve (Approve User)
+    if (pathname.includes('/admin/users/') && pathname.endsWith('/approve')) {
+      const parts = pathname.split('/');
+      const userId = parts[parts.length - 2];
+      const existing = await getFirebaseData(`companies/${tenantKey}/users/${userId}`);
+      if (!existing) {
+        return new Response(JSON.stringify({ success: false, message: 'User account not found.' }), { status: 404, headers: corsHeaders });
+      }
+
+      const rolesObj = await getFirebaseData(`companies/${tenantKey}/roles`) || {};
+      const resolvedRole = body.roleId
+        ? (rolesObj[body.roleId] || DEFAULT_SYSTEM_ROLES.find(r => r._id === body.roleId || r.code === body.roleId))
+        : (rolesObj[existing.role] || DEFAULT_SYSTEM_ROLES.find(r => r._id === existing.role || r.code === existing.roleCode || r.code === existing.appliedRole));
+
+      existing.status = 'APPROVED';
+      existing.approvedAt = new Date().toISOString();
+      existing.rejectionReason = '';
+      if (resolvedRole) {
+        existing.role = resolvedRole._id || body.roleId || existing.role;
+        existing.roleCode = resolvedRole.code || existing.roleCode || 'department_staff';
+        existing.roleName = resolvedRole.name || existing.roleName || 'Department Staff';
+      } else {
+        if (body.roleName) existing.roleName = body.roleName;
+        if (body.roleCode) existing.roleCode = body.roleCode;
+      }
+      await setFirebaseData(`companies/${tenantKey}/users/${userId}`, existing);
+
+      await recordAuditLog(tenantKey, {
+        action: 'USER_APPROVED',
+        module: 'USER',
+        description: `Approved employee ${existing.name || existing.email} as ${existing.roleName || 'Staff'}`,
+        target: existing.email,
+        user: 'Company Admin',
+        details: { targetName: existing.name, targetEmail: existing.email, assignedRole: existing.roleName }
+      });
+
+      // Send Account Approved & Activated Email to User
+      if (existing.email) {
+        await sendLiveEmail({
+          to: existing.email,
+          subject: `Account Approved & Activated! | ${currentCompany.name}`,
+          name: existing.name || existing.email.split('@')[0],
+          emailType: 'ACCOUNT_APPROVED',
+          user: existing,
+          companyCode: tenantKey
+        }, context.env).catch(err => console.warn('Account approved email error:', err));
+      }
+
+      return new Response(JSON.stringify({ success: true, message: 'User account approved successfully. Notification email sent to employee.', user: existing }), { headers: corsHeaders });
+    }
+
+    // POST /api/admin/users/:id/reject (Reject User)
+    if (pathname.includes('/admin/users/') && pathname.endsWith('/reject')) {
+      const parts = pathname.split('/');
+      const userId = parts[parts.length - 2];
+      const existing = await getFirebaseData(`companies/${tenantKey}/users/${userId}`) || {};
+      existing.status = 'REJECTED';
+      existing.rejectionReason = body.rejectionReason || 'Registration rejected by Administrator';
+      await setFirebaseData(`companies/${tenantKey}/users/${userId}`, existing);
+
+      await recordAuditLog(tenantKey, {
+        action: 'USER_REJECTED',
+        module: 'USER',
+        description: `Rejected registration for ${existing.email || userId}`,
+        target: existing.email || userId,
+        user: 'Company Admin'
+      });
+
+      return new Response(JSON.stringify({ success: true, message: 'User registration rejected.' }), { headers: corsHeaders });
+    }
+
+    // PATCH /api/admin/users/:id/status (Toggle User Status: Activate / Deactivate)
+    if (pathname.includes('/admin/users/') && pathname.endsWith('/status') && method === 'PATCH') {
+      const parts = pathname.split('/');
+      const userId = parts[parts.length - 2];
+      const existing = await getFirebaseData(`companies/${tenantKey}/users/${userId}`) || {};
+      const rawSt = (body.status || 'APPROVED').toUpperCase();
+      const newStatus = rawSt === 'ACTIVE' ? 'APPROVED' : rawSt;
+      existing.status = newStatus;
+      existing.statusReason = body.statusReason || (newStatus === 'INACTIVE' ? 'Deactivated by Company Admin' : 'Reactivated by Company Admin');
+      existing.updatedAt = new Date().toISOString();
+
+      await setFirebaseData(`companies/${tenantKey}/users/${userId}`, existing);
+
+      await recordAuditLog(tenantKey, {
+        action: newStatus === 'INACTIVE' ? 'USER_DEACTIVATED' : 'USER_ACTIVATED',
+        module: 'USER',
+        description: `${newStatus === 'INACTIVE' ? 'Deactivated' : 'Activated'} user ${existing.email || userId}`,
+        target: existing.email || userId,
+        user: 'Company Admin'
+      });
+
+      // Send live status change email notification to employee
+      if (existing.email) {
+        await sendLiveEmail({
+          to: existing.email,
+          subject: newStatus === 'INACTIVE' ? `Account Access Suspended — ${currentCompany.name}` : `Your account has been reactivated — ${currentCompany.name}`,
+          name: existing.name || existing.email.split('@')[0],
+          emailType: 'STATUS_CHANGED',
+          user: existing,
+          companyCode: tenantKey
+        }, context.env).catch(err => console.warn('Status toggle email error:', err));
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        message: `User account ${newStatus === 'INACTIVE' ? 'deactivated' : 'reactivated'} successfully. Notification email sent to employee.`,
+        data: existing
+      }), { headers: corsHeaders });
+    }
+
+    // PATCH/PUT /api/admin/users/:id (Edit User / Update Status)
+    if (pathname.includes('/admin/users/') && !pathname.endsWith('/status') && !pathname.endsWith('/approve') && !pathname.endsWith('/reject') && ['PUT', 'PATCH'].includes(method)) {
+      const userId = pathname.split('/').pop();
+      const existing = await getFirebaseData(`companies/${tenantKey}/users/${userId}`) || {};
+      const prevStatus = existing.status;
+
+      const updated = {
+        ...existing,
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.email !== undefined ? { email: String(body.email).toLowerCase().trim() } : {}),
+        ...(body.phone !== undefined ? { phone: body.phone } : {}),
+        ...(body.department !== undefined ? { department: body.department } : {}),
+        ...(body.designation !== undefined ? { designation: body.designation } : {}),
+        ...(body.status !== undefined ? { status: body.status } : {}),
+        updatedAt: new Date().toISOString()
+      };
+
+      if (body.roleId) {
+        const rolesObj = await getFirebaseData(`companies/${tenantKey}/roles`) || {};
+        const resolvedRole = rolesObj[body.roleId] || DEFAULT_SYSTEM_ROLES.find(r => r._id === body.roleId || r.code === body.roleId);
+        if (resolvedRole) {
+          updated.role = resolvedRole._id || body.roleId;
+          updated.roleCode = resolvedRole.code;
+          updated.roleName = resolvedRole.name;
+        }
+      }
+
+      await setFirebaseData(`companies/${tenantKey}/users/${userId}`, updated);
+
+      await recordAuditLog(tenantKey, {
+        action: 'USER_UPDATED',
+        module: 'USER',
+        description: `Updated user profile for ${updated.email || userId}`,
+        target: updated.email || userId,
+        user: 'Company Admin'
+      });
+
+      if (prevStatus !== updated.status && updated.email) {
+        await sendLiveEmail({
+          to: updated.email,
+          subject: updated.status === 'INACTIVE' ? `Account Access Suspended — ${currentCompany.name}` : `Account Status Update — ${currentCompany.name}`,
+          name: updated.name || updated.email.split('@')[0],
+          emailType: 'STATUS_CHANGED',
+          user: updated,
+          companyCode: tenantKey
+        }, context.env).catch(err => console.warn('Status change email error:', err));
+      }
+
+      return new Response(JSON.stringify({ success: true, message: 'User account updated successfully.', user: updated }), { headers: corsHeaders });
+    }
+
+    // GET /api/admin/users
+    if (pathname.includes('/admin/users')) {
+      const usersObj = await getFirebaseData(`companies/${tenantKey}/users`) || {};
+      const rolesObj = await getFirebaseData(`companies/${tenantKey}/roles`) || {};
+
+      let usersList = Object.entries(usersObj).map(([id, u]) => {
+        const cleanName = u.name && !String(u.name).startsWith('ENC::') ? u.name : (u.fullName && !String(u.fullName).startsWith('ENC::') ? u.fullName : (u.email ? u.email.split('@')[0] : 'Staff Member'));
+        const cleanEmail = u.email && !String(u.email).startsWith('ENC::') ? u.email : 'user@marutidenim.com';
+        const cleanDept = u.department && !String(u.department).startsWith('ENC::') ? u.department : 'Operations';
+        const cleanDesig = u.designation && !String(u.designation).startsWith('ENC::') ? u.designation : 'Staff';
+
+        const rCode = u.roleCode || u.appliedRole || (u.roleName === 'Admin' ? 'admin' : 'department_staff');
+        const matchedRole = (u.role && rolesObj[u.role]) || DEFAULT_SYSTEM_ROLES.find(r => r._id === u.role || r.code === rCode || r.name === u.roleName);
+        const rName = u.roleName || matchedRole?.name || ROLE_NAMES_MAP[rCode] || 'Department Staff';
+        const rId = (typeof u.role === 'string' ? u.role : u.role?._id) || matchedRole?._id || rCode;
+
+        return {
+          _id: id,
+          id,
+          ...u,
+          name: cleanName,
+          email: cleanEmail,
+          department: cleanDept,
+          designation: cleanDesig,
+          role: { _id: rId, id: rId, code: rCode, name: rName },
+          roleCode: rCode,
+          roleName: rName,
+          status: u.status || 'APPROVED'
+        };
+      });
+
+      const search = (url.searchParams.get('search') || '').toLowerCase().trim();
+      const statusF = (url.searchParams.get('status') || 'ALL').toUpperCase();
+      const deptF = url.searchParams.get('department') || 'ALL';
+      const roleF = url.searchParams.get('role') || 'ALL';
+
+      if (statusF !== 'ALL') {
+        usersList = usersList.filter(u => statusF === 'ACTIVE' ? (u.status === 'APPROVED' || u.status === 'ACTIVE') : u.status === statusF);
+      }
+      if (deptF !== 'ALL') {
+        usersList = usersList.filter(u => String(u.department || '').toLowerCase() === deptF.toLowerCase());
+      }
+      if (roleF !== 'ALL') {
+        usersList = usersList.filter(u => String(u.roleName || '').toLowerCase() === roleF.toLowerCase() || String(u.roleCode || '').toLowerCase() === roleF.toLowerCase());
+      }
+      if (search) {
+        usersList = usersList.filter(u =>
+          String(u.name || '').toLowerCase().includes(search) ||
+          String(u.email || '').toLowerCase().includes(search) ||
+          String(u.phone || '').toLowerCase().includes(search) ||
+          String(u.designation || '').toLowerCase().includes(search)
+        );
+      }
+
+      usersList.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      return new Response(JSON.stringify({ success: true, users: usersList, data: usersList, total: usersList.length }), { headers: corsHeaders });
+    }
+
+    // 9. ADMIN ROLES ENDPOINTS
+
+    // POST /api/roles/:id/assign (Bulk Assign Role to Users)
+    if (pathname.includes('/roles/') && pathname.endsWith('/assign') && method === 'POST') {
+      const parts = pathname.split('/');
+      const roleId = parts[parts.length - 2];
+      const { userIds } = body;
+
+      if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
+        return new Response(JSON.stringify({ success: false, message: 'Please select at least one employee.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const rolesObj = await getFirebaseData(`companies/${tenantKey}/roles`) || {};
+      const targetRole = rolesObj[roleId] || DEFAULT_SYSTEM_ROLES.find(r => r._id === roleId || r.code === roleId) || { _id: roleId, name: 'Custom Role', code: 'custom_role' };
+
+      const usersObj = await getFirebaseData(`companies/${tenantKey}/users`) || {};
+      for (const uid of userIds) {
+        if (usersObj[uid]) {
+          const userEmail = usersObj[uid].email;
+          const wasPending = usersObj[uid].status === 'PENDING_APPROVAL';
+          usersObj[uid].role = targetRole._id || roleId;
+          usersObj[uid].roleCode = targetRole.code;
+          usersObj[uid].roleName = targetRole.name;
+          if (wasPending) usersObj[uid].status = 'APPROVED';
+
+          await setFirebaseData(`companies/${tenantKey}/users/${uid}`, usersObj[uid]);
+
+          if (userEmail) {
+            await sendLiveEmail({
+              to: userEmail,
+              subject: `Account Role Assigned: ${targetRole.name} | ${currentCompany.name}`,
+              name: usersObj[uid].name || userEmail.split('@')[0],
+              emailType: 'ACCOUNT_APPROVED',
+              user: usersObj[uid],
+              companyCode: tenantKey
+            }, context.env).catch(err => console.warn('Role assign email error:', err));
+          }
+        }
+      }
+
+      return new Response(JSON.stringify({ success: true, message: `Role '${targetRole.name}' assigned to ${userIds.length} employee(s) successfully.` }), { headers: corsHeaders });
+    }
+
+    // PUT /api/roles/:id (Update Role)
+    if (pathname.includes('/roles/') && method === 'PUT') {
+      const roleId = pathname.split('/').pop();
+      const rolesObj = await getFirebaseData(`companies/${tenantKey}/roles`) || {};
+      const existing = rolesObj[roleId] || {};
+
+      if (body.name && !existing.isSystemRole) existing.name = body.name;
+      if (body.description !== undefined) existing.description = body.description;
+      if (body.permissions && Array.isArray(body.permissions)) existing.permissions = body.permissions;
+      existing.updatedAt = new Date().toISOString();
+
+      await setFirebaseData(`companies/${tenantKey}/roles/${roleId}`, existing);
+      return new Response(JSON.stringify({ success: true, message: `Role '${existing.name || 'Custom Role'}' updated successfully.`, role: existing }), { headers: corsHeaders });
+    }
+
+    // DELETE /api/roles/:id (Delete Custom Role)
+    if (pathname.includes('/roles/') && method === 'DELETE') {
+      const roleId = pathname.split('/').pop();
+      const rolesObj = await getFirebaseData(`companies/${tenantKey}/roles`) || {};
+      const targetRole = rolesObj[roleId];
+
+      if (targetRole && targetRole.isSystemRole) {
+        return new Response(JSON.stringify({ success: false, message: 'System roles are protected and cannot be deleted.' }), { status: 400, headers: corsHeaders });
+      }
+
+      // Check assigned users
+      const usersObj = await getFirebaseData(`companies/${tenantKey}/users`) || {};
+      const assignedUsers = Object.entries(usersObj).filter(([uid, u]) => u.role === roleId || u.roleName === targetRole?.name);
+
+      const reassignToRoleId = body.reassignToRoleId || url.searchParams.get('reassignToRoleId');
+
+      if (assignedUsers.length > 0 && !reassignToRoleId) {
+        return new Response(JSON.stringify({
+          success: false,
+          requiresReassignment: true,
+          userCount: assignedUsers.length,
+          assignedUsers: assignedUsers.map(([uid, u]) => ({ id: uid, name: u.name || u.email })),
+          message: `Role is currently assigned to ${assignedUsers.length} employee(s). Please reassign them before deleting.`
+        }), { status: 400, headers: corsHeaders });
+      }
+
+      if (assignedUsers.length > 0 && reassignToRoleId) {
+        const reassignRole = rolesObj[reassignToRoleId] || { name: 'Department Staff' };
+        for (const [uid, u] of assignedUsers) {
+          u.role = reassignToRoleId;
+          u.roleName = reassignRole.name;
+          await setFirebaseData(`companies/${tenantKey}/users/${uid}`, u);
+        }
+      }
+
+      await deleteFirebaseData(`companies/${tenantKey}/roles/${roleId}`);
+      return new Response(JSON.stringify({ success: true, message: 'Role deleted successfully.' }), { headers: corsHeaders });
+    }
+
+    // POST /api/roles (Create Role)
+    if (pathname.endsWith('/roles') && method === 'POST') {
+      const roleId = 'r_' + Date.now();
+      const newRole = {
+        _id: roleId,
+        id: roleId,
+        name: body.name || 'Custom Role',
+        code: (body.name || 'custom_role').toLowerCase().replace(/\s+/g, '_'),
+        description: body.description || '',
+        permissions: body.permissions || [],
+        isSystemRole: false,
+        status: 'ACTIVE',
+        createdAt: new Date().toISOString()
+      };
+      await setFirebaseData(`companies/${tenantKey}/roles/${roleId}`, newRole);
+      return new Response(JSON.stringify({ success: true, message: 'Role created successfully.', role: newRole }), { headers: corsHeaders });
+    }
+
+    // GET /api/roles
+    if (pathname.includes('/roles')) {
+      const rolesObj = await getFirebaseData(`companies/${tenantKey}/roles`) || {};
+      const usersObj = await getFirebaseData(`companies/${tenantKey}/users`) || {};
+
+      let existingRoles = Object.entries(rolesObj).map(([id, r]) => {
+        const userCount = Object.values(usersObj).filter(u => u.role === id || u.roleName === r.name || u.roleName === r.code || u.appliedRole === r.code).length;
+        return {
+          _id: id,
+          id,
+          ...r,
+          userCount,
+          name: r.name && !r.name.startsWith('ENC::') ? r.name : (r.code === 'admin' ? 'Company Admin' : (r.name || 'Custom Role'))
+        };
+      });
+
+      const rolesList = [...existingRoles];
+
+      for (const sysRole of DEFAULT_SYSTEM_ROLES) {
+        const foundIndex = rolesList.findIndex(r => r._id === sysRole._id || r.code === sysRole.code);
+        const userCount = Object.values(usersObj).filter(u => u.role === sysRole._id || u.roleName === sysRole.name || u.roleName === sysRole.code || u.appliedRole === sysRole.code).length;
+        if (foundIndex === -1) {
+          rolesList.push({ ...sysRole, userCount });
+        } else {
+          rolesList[foundIndex] = { ...sysRole, ...rolesList[foundIndex], userCount: Math.max(rolesList[foundIndex].userCount || 0, userCount) };
+        }
+      }
+
+      return new Response(JSON.stringify({ success: true, roles: rolesList, data: rolesList }), { headers: corsHeaders });
+    }
+
+    // 10. GET /api/auth/me (Session Hydration)
+    if (pathname.includes('/me')) {
+      const authHeader = request.headers.get('Authorization');
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return new Response(JSON.stringify({ success: false, message: 'Unauthorized session.' }), { status: 401, headers: corsHeaders });
+      }
+
+      const token = authHeader.split(' ')[1];
+      const decoded = await verifyJwt(token);
+      if (!decoded) {
+        return new Response(JSON.stringify({ success: false, message: 'Invalid or expired session token.' }), { status: 401, headers: corsHeaders });
+      }
+
+      const userTenantKey = decoded.companyCode || tenantKey;
+      const compObj = COMPANIES_CATALOG[userTenantKey] || currentCompany;
+      const usersObj = await getFirebaseData(`companies/${userTenantKey}/users`) || {};
+      const rolesObj = await getFirebaseData(`companies/${userTenantKey}/roles`) || {};
+
+      let targetUser = null;
+      if (decoded.id && usersObj[decoded.id]) {
+        targetUser = usersObj[decoded.id];
+      } else if (decoded.email) {
+        targetUser = Object.values(usersObj).find(u => u && String(u.email).toLowerCase().trim() === String(decoded.email).toLowerCase().trim());
+      }
+
+      const isAdminEmail = decoded.email && ['admin@marutidenim.com', 'admin@shriramcotfab.com', 'admin@balajipolycot.com'].includes(String(decoded.email).toLowerCase().trim());
+      const isAdminUser = isAdminEmail || decoded.roleName === 'Admin' || decoded.roleCode === 'admin' || decoded.roleName === 'Company Admin' || (targetUser && (targetUser.roleCode === 'admin' || targetUser.roleName === 'Admin' || targetUser.roleName === 'Company Admin'));
+
+      if (!isAdminUser && !targetUser) {
+        return new Response(JSON.stringify({
+          success: false,
+          accountDeleted: true,
+          message: 'Your account has been deleted by an administrator. Please re-register if required.'
+        }), { status: 401, headers: corsHeaders });
+      }
+
+      if (!isAdminUser && targetUser && (targetUser.status === 'INACTIVE' || targetUser.status === 'DEACTIVATED' || targetUser.status === 'REJECTED')) {
+        return new Response(JSON.stringify({
+          success: false,
+          accountDeactivated: true,
+          status: targetUser.status,
+          message: 'Your account has been deactivated by an administrator. Contact support to restore access.'
+        }), { status: 403, headers: corsHeaders });
+      }
+
+      let roleCode = isAdminUser ? 'admin' : (decoded.roleCode || 'department_staff');
+      let roleName = isAdminUser ? 'Company Admin' : (decoded.roleName || 'Department Staff');
+      let permissions = isAdminUser ? ['*'] : ['dashboard:view', 'gatepass:view', 'gatepass:create', 'masterdata:view', 'reports:view'];
+
+      if (!isAdminUser && targetUser) {
+        roleCode = targetUser.roleCode || targetUser.appliedRole || roleCode;
+        roleName = targetUser.roleName || ROLE_NAMES_MAP[roleCode] || roleName;
+        if (targetUser.role && rolesObj[targetUser.role] && rolesObj[targetUser.role].permissions) {
+          permissions = rolesObj[targetUser.role].permissions;
+        } else {
+          const sysRole = DEFAULT_SYSTEM_ROLES.find(r => r.code === roleCode || r._id === targetUser.role);
+          if (sysRole && sysRole.permissions) permissions = sysRole.permissions;
+        }
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        user: {
+          _id: targetUser?._id || decoded.id || 'usr_me',
+          name: targetUser?.name || (isAdminUser ? compObj.adminName : (decoded.email ? decoded.email.split('@')[0] : 'User')),
+          email: decoded.email || targetUser?.email || compObj.adminEmail,
+          department: targetUser?.department || (isAdminUser ? 'Administration' : ''),
+          designation: targetUser?.designation || (isAdminUser ? 'Company Admin' : ''),
+          phone: targetUser?.phone || '',
+          roleName,
+          roleCode,
+          role: { code: roleCode, name: roleName, permissions },
+          permissions,
+          status: targetUser?.status || 'APPROVED',
+          companyCode: userTenantKey,
+          company: compObj
+        }
+      }), { headers: corsHeaders });
+    }
+
+    // 11. GET /api/dashboard/overview & metrics
+    if (pathname.includes('/dashboard')) {
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+      const usersObj = await getFirebaseData(`companies/${tenantKey}/users`) || {};
+
+      const rawPassesList = Object.entries(passesObj).map(([id, p]) => ({ _id: id, id, ...p }));
+      const activeInwardsList = Object.entries(inwardsObj)
+        .map(([id, m]) => ({ _id: id, id, ...m }))
+        .filter(m => String(m.status || '').toUpperCase() !== 'CANCELLED');
+
+      // Build rate map across all active inwards
+      const inwardRateMap = {};
+      activeInwardsList.forEach(m => {
+        (m.items || []).forEach(it => {
+          const r = Number(it.rate || 0);
+          if (r > 0) {
+            if (it.originalItemId) inwardRateMap[String(it.originalItemId)] = r;
+            if (it.description) inwardRateMap[it.description.toLowerCase().trim()] = r;
+          }
+        });
+      });
+
+      // Recalculate each Gate Pass with live inward matching
+      const dynamicPasses = rawPassesList.map(p => {
+        const passNum = String(p.gatePassNumber || p.passNumber || p.passNo || p._id).trim().toLowerCase();
+        const inwsForPass = activeInwardsList.filter(m => {
+          const mGp = String(m.gatePassNumber || m.gatePassNo || '').trim().toLowerCase();
+          return mGp === passNum || m.gatePassId === p._id;
+        });
+
+        const isReturnable = (p.passType || p.gatePassType || 'Returnable') === 'Returnable';
+        const rawItems = Array.isArray(p.items) ? p.items : [];
+        let totalReturnableQty = 0;
+        let totalReturnedQty = 0;
+
+        rawItems.forEach(it => {
+          const orig = Number(it.originalQuantity ?? it.quantity ?? 0);
+          const itDesc = (it.description || '').trim().toLowerCase();
+          const itId = it._id || it.id;
+          const isItemRet = it.returnable !== false || isReturnable;
+
+          if (isItemRet) {
+            totalReturnableQty += orig;
+            let recThis = 0;
+            inwsForPass.forEach(inw => {
+              (inw.items || []).forEach(inwIt => {
+                const inwDesc = (inwIt.description || '').trim().toLowerCase();
+                const inwId = inwIt.originalItemId || inwIt.gatePassItemId || inwIt._id || inwIt.id;
+                let isMatch = false;
+                if (itId && inwId && String(itId) === String(inwId)) isMatch = true;
+                else if (itDesc && inwDesc && itDesc === inwDesc) isMatch = true;
+                if (isMatch) {
+                  recThis += Number(inwIt.receivedQuantity ?? inwIt.receiveQty ?? 0);
+                }
+              });
+            });
+            totalReturnedQty += Math.min(orig, recThis);
+          }
+        });
+
+        const totalPendingQty = Math.max(0, totalReturnableQty - totalReturnedQty);
+        let returnStatus = 'NO_INWARD';
+        if (String(p.gatePassStatus || '').toUpperCase() === 'CANCELLED' || String(p.status || '').toLowerCase() === 'cancelled') {
+          returnStatus = 'CANCELLED';
+        } else if (totalReturnableQty === 0) {
+          returnStatus = 'NO_INWARD';
+        } else if (totalPendingQty === 0 && totalReturnableQty > 0) {
+          returnStatus = 'FULLY_RETURNED';
+        } else if (totalReturnedQty > 0) {
+          returnStatus = 'PARTIALLY_RETURNED';
+        } else {
+          returnStatus = inwsForPass.length > 0 ? 'PARTIALLY_RETURNED' : 'PENDING';
+        }
+
+        const isClosed = returnStatus === 'FULLY_RETURNED' || String(p.gatePassStatus || '').toUpperCase() === 'CLOSED' || p.isClosed === true;
+        const gatePassStatus = returnStatus === 'CANCELLED' ? 'CANCELLED' : (isClosed ? 'CLOSED' : (p.gatePassStatus || 'OPEN'));
+
+        return {
+          ...p,
+          returnStatus,
+          gatePassStatus,
+          isClosed,
+          totalReturnableQty,
+          totalReturnedQty,
+          totalPendingQty,
+          receiptCount: inwsForPass.length
+        };
+      });
+
+      const totalGatePasses = dynamicPasses.length;
+      const pendingGatePasses = dynamicPasses.filter(p => p.approvalStatus === 'Pending' || p.status === 'PENDING').length;
+      const approvedGatePasses = dynamicPasses.filter(p => p.approvalStatus === 'Approved' || p.status === 'APPROVED').length;
+      const materialCurrentlyOut = dynamicPasses.filter(p => p.totalPendingQty > 0 && p.gatePassStatus !== 'CANCELLED').length;
+      const fullyReturnedClosed = dynamicPasses.filter(p => p.gatePassStatus === 'CLOSED' || p.returnStatus === 'FULLY_RETURNED').length;
+
+      const formattedRecentPasses = dynamicPasses.slice(-5).reverse().map(p => {
+        const partyName = p.companyName || p.partyName || p.vendorName || 'N/A';
+        const passNum = p.gatePassNumber || p.passNumber || p.passNo || (p._id ? `GP-${String(p._id).slice(-4).toUpperCase()}` : 'GP-1001');
+        const itemDescs = Array.isArray(p.items) ? p.items.map(i => i.description).filter(Boolean).join(', ') : '';
+        return {
+          ...p,
+          _id: p._id,
+          id: p._id,
+          gatePassNumber: passNum,
+          passNumber: passNum,
+          date: p.date || p.createdAt || new Date().toISOString(),
+          companyName: partyName,
+          partyName: partyName,
+          itemsSummary: p.itemsSummary || itemDescs || 'Material Items',
+          passType: p.passType || p.type || 'Returnable',
+          approvalStatus: p.approvalStatus || (p.gatePassStatus === 'CANCELLED' ? 'Cancelled' : 'Approved'),
+          gatePassStatus: p.gatePassStatus,
+          returnStatus: p.returnStatus
+        };
+      });
+
+      const formattedRecentInwards = activeInwardsList.slice(-5).reverse().map(mi => {
+        const items = Array.isArray(mi.items) ? mi.items : [];
+        const recQty = items.reduce((s, it) => s + Number(it.receivedQuantity ?? it.receiveQty ?? 0), 0);
+        const itemsSummary = items.map(it => it.description).filter(Boolean).join(', ') || 'Returned Materials';
+        let calcGrand = 0;
+        items.forEach(it => {
+          const q = Number(it.receivedQuantity ?? it.receiveQty ?? 0);
+          const r = Number(it.rate > 0 ? it.rate : (inwardRateMap[it.description?.toLowerCase().trim()] || 0));
+          const tax = Number(it.taxableAmount ?? (q * r));
+          const gstPct = Number(it.gstPercentage ?? 18);
+          const gst = Number(it.gstAmount ?? (tax * gstPct / 100));
+          calcGrand += Number(it.totalAmount ?? (tax + gst));
+        });
+        const grandTotal = Number(mi.grandTotal) > 0 ? Number(mi.grandTotal) : Math.round(calcGrand * 100) / 100;
+
+        return {
+          ...mi,
+          _id: mi._id || mi.id,
+          id: mi._id || mi.id,
+          inwardNumber: mi.inwardNumber || mi.inwardNo || 'INW',
+          gatePassNumber: mi.gatePassNumber || mi.gatePassNo || '-',
+          inwardDate: mi.inwardDate || mi.createdAt,
+          partyName: mi.partyName || mi.vendorName || '-',
+          itemsSummary,
+          receivedQuantity: recQty,
+          grandTotal
+        };
+      });
+
+      const formattedActionRequired = dynamicPasses.filter(p => 
+        p.approvalStatus === 'Pending' || 
+        (p.gatePassStatus === 'OPEN' && p.totalPendingQty > 0)
+      ).slice(0, 5).map(p => {
+        const partyName = p.companyName || p.partyName || p.vendorName || 'N/A';
+        const passNum = p.gatePassNumber || p.passNumber || p.passNo || (p._id ? `GP-${String(p._id).slice(-4).toUpperCase()}` : 'GP-1001');
+        const isPendingApproval = p.approvalStatus === 'Pending';
+        const isPartiallyReturned = p.returnStatus === 'PARTIALLY_RETURNED';
+
+        return {
+          _id: p._id,
+          id: p._id,
+          refNumber: passNum,
+          gatePassNumber: passNum,
+          partyName: partyName,
+          companyName: partyName,
+          description: isPendingApproval 
+            ? `Gate pass created for ${partyName} awaiting approval`
+            : isPartiallyReturned
+            ? `Material partially returned — remaining ${p.totalPendingQty} items pending inward`
+            : `Pending material inward return action (${p.totalPendingQty} items)`,
+          priority: isPartiallyReturned ? 'CRITICAL' : isPendingApproval ? 'HIGH' : 'MEDIUM',
+          category: isPendingApproval ? 'PENDING_APPROVAL' : 'PENDING_RETURN',
+          targetUrl: isPendingApproval ? '/gate-pass/manage' : '/material-inward',
+          requestedBy: p.requestedBy || p.employeeName || p.createdBy || 'Staff Member',
+          department: p.department || 'Operations',
+          type: p.passType || p.type || 'Returnable',
+          createdAt: p.createdAt || p.date || new Date().toISOString(),
+          status: p.approvalStatus || 'Pending'
+        };
+      });
+
+      const overviewData = {
+        summary: {
+          totalGatePasses,
+          pendingGatePasses,
+          approvedGatePasses,
+          materialCurrentlyOut,
+          fullyReturnedClosed,
+          totalInwardEntries: activeInwardsList.length,
+          totalUsers: Object.keys(usersObj).length
+        },
+        statusDistribution: [
+          { name: 'Pending Approval', value: pendingGatePasses, color: '#7C3AED' },
+          { name: 'Approved Passes', value: approvedGatePasses, color: '#0EA5E9' },
+          { name: 'Pending Return / Out', value: materialCurrentlyOut, color: '#F59E0B' },
+          { name: 'Closed / Returned', value: fullyReturnedClosed, color: '#10B981' }
+        ],
+        recentGatePasses: formattedRecentPasses,
+        recentInwards: formattedRecentInwards,
+        overdueReturns: dynamicPasses.filter(p => p.totalPendingQty > 0 && p.gatePassStatus !== 'CLOSED' && p.gatePassStatus !== 'CANCELLED').slice(0, 5),
+        actionRequired: formattedActionRequired,
+        recentActivity: dynamicPasses.slice(-5).reverse().map(p => ({
+          _id: p._id,
+          title: `Gate Pass ${p.gatePassNumber || p.passNumber || p.passNo || ''} - ${p.passType || p.type || 'Standard'}`,
+          description: `For ${p.companyName || p.partyName || p.vendorName || 'Party'} (${p.department || 'Operations'})`,
+          timestamp: p.createdAt || p.date || new Date().toISOString(),
+          type: 'GATE_PASS'
+        }))
+      };
+
+      return new Response(JSON.stringify({ success: true, data: overviewData }), { headers: corsHeaders });
+    }
+
+    // ---------------------------------------------------------
+    // 12. MASTER DATA: VENDORS ENDPOINTS (/api/master-data/vendors)
+    // ---------------------------------------------------------
+
+    // GET /api/master-data/vendors/active
+    if (pathname.includes('/master-data/vendors/active')) {
+      const vendorsObj = await getFirebaseData(`companies/${tenantKey}/master_vendors`) || {};
+      const activeVendors = Object.entries(vendorsObj)
+        .map(([id, v]) => ({ _id: id, id, ...v }))
+        .filter(v => v.status === 'ACTIVE');
+      return new Response(JSON.stringify({ success: true, data: activeVendors }), { headers: corsHeaders });
+    }
+
+    // GET /api/master-data/vendors/export/excel
+    if (pathname.includes('/master-data/vendors/export')) {
+      const vendorsObj = await getFirebaseData(`companies/${tenantKey}/master_vendors`) || {};
+      const vendorsList = Object.entries(vendorsObj).map(([id, v]) => ({ _id: id, id, ...v }));
+      return new Response(JSON.stringify({ success: true, data: vendorsList }), { headers: corsHeaders });
+    }
+
+    // DELETE /api/master-data/vendors/:id
+    if (pathname.includes('/master-data/vendors/') && method === 'DELETE') {
+      const vendorId = pathname.split('/').pop();
+      await deleteFirebaseData(`companies/${tenantKey}/master_vendors/${vendorId}`);
+      return new Response(JSON.stringify({ success: true, message: 'Vendor master record deleted successfully.' }), { headers: corsHeaders });
+    }
+
+    // PATCH /api/master-data/vendors/:id/status
+    if (pathname.includes('/master-data/vendors/') && pathname.endsWith('/status') && method === 'PATCH') {
+      const parts = pathname.split('/');
+      const vendorId = parts[parts.length - 2];
+      const existing = await getFirebaseData(`companies/${tenantKey}/master_vendors/${vendorId}`) || {};
+      existing.status = (body.status || 'ACTIVE').toUpperCase();
+      existing.updatedAt = new Date().toISOString();
+      await setFirebaseData(`companies/${tenantKey}/master_vendors/${vendorId}`, existing);
+      return new Response(JSON.stringify({ success: true, message: `Vendor status updated to ${existing.status}.`, data: existing }), { headers: corsHeaders });
+    }
+
+    // GET /api/master-data/vendors/:id
+    if (pathname.includes('/master-data/vendors/') && method === 'GET' && !pathname.endsWith('/vendors') && !pathname.endsWith('/active')) {
+      const vendorId = pathname.split('/').pop();
+      const vendor = await getFirebaseData(`companies/${tenantKey}/master_vendors/${vendorId}`);
+      if (!vendor) {
+        return new Response(JSON.stringify({ success: false, message: 'Vendor record not found.' }), { status: 404, headers: corsHeaders });
+      }
+      return new Response(JSON.stringify({ success: true, data: { _id: vendorId, id: vendorId, ...vendor } }), { headers: corsHeaders });
+    }
+
+    // PUT /api/master-data/vendors/:id
+    if (pathname.includes('/master-data/vendors/') && method === 'PUT') {
+      const vendorId = pathname.split('/').pop();
+      const existing = await getFirebaseData(`companies/${tenantKey}/master_vendors/${vendorId}`) || {};
+      const updated = { ...existing, ...body, updatedAt: new Date().toISOString() };
+      await setFirebaseData(`companies/${tenantKey}/master_vendors/${vendorId}`, updated);
+      return new Response(JSON.stringify({ success: true, message: 'Vendor record updated successfully.', data: updated }), { headers: corsHeaders });
+    }
+
+    // POST /api/master-data/vendors
+    if (pathname.includes('/master-data/vendors') && method === 'POST') {
+      const { vendorName, address = '', city = '', pincode = '', gstin = '', panCard = '', status = 'ACTIVE' } = body;
+      if (!vendorName || !vendorName.trim()) {
+        return new Response(JSON.stringify({ success: false, message: 'Vendor name is required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const vendorsObj = await getFirebaseData(`companies/${tenantKey}/master_vendors`) || {};
+      const existingList = Object.entries(vendorsObj).map(([id, v]) => ({ _id: id, id, ...v }));
+
+      const normName = String(vendorName).trim().toLowerCase();
+      const duplicate = existingList.find(v => v.vendorName && String(v.vendorName).trim().toLowerCase() === normName);
+
+      if (duplicate) {
+        if (duplicate.status === 'INACTIVE') {
+          duplicate.status = 'ACTIVE';
+          duplicate.updatedAt = new Date().toISOString();
+          await setFirebaseData(`companies/${tenantKey}/master_vendors/${duplicate._id}`, duplicate);
+          return new Response(JSON.stringify({ success: true, message: `Vendor "${duplicate.vendorName}" reactivated successfully.`, data: duplicate }), { headers: corsHeaders });
+        }
+        return new Response(JSON.stringify({ success: false, message: `Vendor "${duplicate.vendorName}" (${duplicate.vendorCode || ''}) already exists.` }), { status: 400, headers: corsHeaders });
+      }
+
+      const vendorId = 'v_' + Date.now();
+      const vendorCode = body.vendorCode || `VEN-${String(existingList.length + 1).padStart(4, '0')}`;
+
+      const newVendor = {
+        _id: vendorId,
+        id: vendorId,
+        vendorCode,
+        vendorName: String(vendorName).trim(),
+        address: String(address).trim(),
+        city: String(city).trim(),
+        pincode: String(pincode).trim(),
+        gstin: String(gstin).trim().toUpperCase(),
+        panCard: String(panCard).trim().toUpperCase(),
+        status: status.toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+        createdBy: body.createdBy || 'Admin',
+        createdAt: new Date().toISOString()
+      };
+
+      await setFirebaseData(`companies/${tenantKey}/master_vendors/${vendorId}`, newVendor);
+      return new Response(JSON.stringify({ success: true, message: 'Vendor master record created successfully.', data: newVendor }), { headers: corsHeaders });
+    }
+
+    // GET /api/master-data/vendors
+    if (pathname.includes('/master-data/vendors')) {
+      const vendorsObj = await getFirebaseData(`companies/${tenantKey}/master_vendors`) || {};
+      const vendorsList = Object.entries(vendorsObj).map(([id, v]) => ({ _id: id, id, ...v }));
+      const search = (url.searchParams.get('search') || '').toLowerCase().trim();
+      const statusFilter = (url.searchParams.get('status') || 'ALL').toUpperCase();
+
+      let filtered = vendorsList;
+      if (statusFilter !== 'ALL') {
+        filtered = filtered.filter(v => v.status === statusFilter);
+      }
+      if (search) {
+        filtered = filtered.filter(v => 
+          (v.vendorName && v.vendorName.toLowerCase().includes(search)) ||
+          (v.vendorCode && v.vendorCode.toLowerCase().includes(search)) ||
+          (v.city && v.city.toLowerCase().includes(search))
+        );
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: filtered,
+        vendors: filtered,
+        pagination: { totalItems: filtered.length, totalPages: 1, currentPage: 1, limit: filtered.length || 10 }
+      }), { headers: corsHeaders });
+    }
+
+    // ---------------------------------------------------------
+    // 13. MASTER DATA: ITEMS ENDPOINTS (/api/master-data/items)
+    // ---------------------------------------------------------
+
+    // GET /api/master-data/items/active
+    if (pathname.includes('/master-data/items/active')) {
+      const itemsObj = await getFirebaseData(`companies/${tenantKey}/master_items`) || {};
+      const activeItems = Object.entries(itemsObj)
+        .map(([id, item]) => ({ _id: id, id, ...item }))
+        .filter(item => item.status === 'ACTIVE');
+      return new Response(JSON.stringify({ success: true, data: activeItems }), { headers: corsHeaders });
+    }
+
+    // GET /api/master-data/items/export
+    if (pathname.includes('/master-data/items/export')) {
+      const itemsObj = await getFirebaseData(`companies/${tenantKey}/master_items`) || {};
+      const itemsList = Object.entries(itemsObj).map(([id, item]) => ({ _id: id, id, ...item }));
+      return new Response(JSON.stringify({ success: true, data: itemsList }), { headers: corsHeaders });
+    }
+
+    // DELETE /api/master-data/items/:id
+    if (pathname.includes('/master-data/items/') && method === 'DELETE') {
+      const itemId = pathname.split('/').pop();
+      await deleteFirebaseData(`companies/${tenantKey}/master_items/${itemId}`);
+      return new Response(JSON.stringify({ success: true, message: 'Item master record deleted successfully.' }), { headers: corsHeaders });
+    }
+
+    // PATCH /api/master-data/items/:id/status
+    if (pathname.includes('/master-data/items/') && pathname.endsWith('/status') && method === 'PATCH') {
+      const parts = pathname.split('/');
+      const itemId = parts[parts.length - 2];
+      const existing = await getFirebaseData(`companies/${tenantKey}/master_items/${itemId}`) || {};
+      existing.status = (body.status || 'ACTIVE').toUpperCase();
+      existing.updatedAt = new Date().toISOString();
+      await setFirebaseData(`companies/${tenantKey}/master_items/${itemId}`, existing);
+      return new Response(JSON.stringify({ success: true, message: `Item status updated to ${existing.status}.`, data: existing }), { headers: corsHeaders });
+    }
+
+    // GET /api/master-data/items/:id
+    if (pathname.includes('/master-data/items/') && method === 'GET' && !pathname.endsWith('/items') && !pathname.endsWith('/active')) {
+      const itemId = pathname.split('/').pop();
+      const item = await getFirebaseData(`companies/${tenantKey}/master_items/${itemId}`);
+      if (!item) {
+        return new Response(JSON.stringify({ success: false, message: 'Item record not found.' }), { status: 404, headers: corsHeaders });
+      }
+      return new Response(JSON.stringify({ success: true, data: { _id: itemId, id: itemId, ...item } }), { headers: corsHeaders });
+    }
+
+    // PUT /api/master-data/items/:id
+    if (pathname.includes('/master-data/items/') && method === 'PUT') {
+      const itemId = pathname.split('/').pop();
+      const existing = await getFirebaseData(`companies/${tenantKey}/master_items/${itemId}`) || {};
+      const updated = { ...existing, ...body, updatedAt: new Date().toISOString() };
+      await setFirebaseData(`companies/${tenantKey}/master_items/${itemId}`, updated);
+      return new Response(JSON.stringify({ success: true, message: 'Item record updated successfully.', data: updated }), { headers: corsHeaders });
+    }
+
+    // POST /api/master-data/items/import
+    if (pathname.includes('/master-data/items/import') && method === 'POST') {
+      const itemsToImport = body.items || [];
+      let importedCount = 0;
+      for (const itemData of itemsToImport) {
+        if (itemData.description && (itemData.uom || itemData.um)) {
+          const itemId = 'itm_' + Date.now() + Math.random().toString(36).substr(2, 4);
+          await setFirebaseData(`companies/${tenantKey}/master_items/${itemId}`, {
+            _id: itemId,
+            id: itemId,
+            itemCode: itemData.itemCode || `ITEM-${Date.now().toString().slice(-4)}`,
+            description: itemData.description,
+            um: itemData.uom || itemData.um || 'Nos',
+            status: 'ACTIVE',
+            createdAt: new Date().toISOString()
+          });
+          importedCount++;
+        }
+      }
+      return new Response(JSON.stringify({ success: true, message: `Successfully imported ${importedCount} item(s).` }), { headers: corsHeaders });
+    }
+
+    // POST /api/master-data/items
+    if (pathname.includes('/master-data/items') && method === 'POST') {
+      const { description, um, status = 'ACTIVE' } = body;
+      if (!description || !description.trim()) {
+        return new Response(JSON.stringify({ success: false, message: 'Item description is required.' }), { status: 400, headers: corsHeaders });
+      }
+      if (!um || !um.trim()) {
+        return new Response(JSON.stringify({ success: false, message: 'Unit of measurement (UM) is required.' }), { status: 400, headers: corsHeaders });
+      }
+
+      const itemsObj = await getFirebaseData(`companies/${tenantKey}/master_items`) || {};
+      const existingList = Object.entries(itemsObj).map(([id, i]) => ({ _id: id, id, ...i }));
+
+      const itemId = 'itm_' + Date.now();
+      const itemCode = body.itemCode || `ITEM-${String(existingList.length + 1).padStart(4, '0')}`;
+
+      const newItem = {
+        _id: itemId,
+        id: itemId,
+        itemCode,
+        description: String(description).trim(),
+        um: String(um).trim(),
+        status: status.toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+        createdBy: body.createdBy || 'Admin',
+        createdAt: new Date().toISOString()
+      };
+
+      await setFirebaseData(`companies/${tenantKey}/master_items/${itemId}`, newItem);
+      return new Response(JSON.stringify({ success: true, message: 'Item master record created successfully.', data: newItem }), { headers: corsHeaders });
+    }
+
+    // GET /api/master-data/items
+    if (pathname.includes('/master-data/items')) {
+      const itemsObj = await getFirebaseData(`companies/${tenantKey}/master_items`) || {};
+      const itemsList = Object.entries(itemsObj).map(([id, i]) => ({ _id: id, id, ...i }));
+      const search = (url.searchParams.get('search') || '').toLowerCase().trim();
+      const statusFilter = (url.searchParams.get('status') || 'ALL').toUpperCase();
+
+      let filtered = itemsList;
+      if (statusFilter !== 'ALL') {
+        filtered = filtered.filter(i => i.status === statusFilter);
+      }
+      if (search) {
+        filtered = filtered.filter(i => 
+          (i.description && i.description.toLowerCase().includes(search)) ||
+          (i.itemCode && i.itemCode.toLowerCase().includes(search)) ||
+          (i.um && i.um.toLowerCase().includes(search))
+        );
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: filtered,
+        items: filtered,
+        pagination: { totalItems: filtered.length, totalPages: 1, currentPage: 1, limit: filtered.length || 10 }
+      }), { headers: corsHeaders });
+    }
+
+    // Audit log route fallback
+    if (pathname.includes('/master-data/audit/')) {
+      return new Response(JSON.stringify({ success: true, data: [] }), { headers: corsHeaders });
+    }
+
+    // ---------------------------------------------------------
+    // 14. GATE PASS ENDPOINTS (/api/gate-passes)
+    // ---------------------------------------------------------
+
+    // GET /api/gate-passes/next-number
+    if (pathname.includes('/gate-passes/next-number')) {
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      const count = Object.keys(passesObj).length;
+      const nextNumber = `GP-${String(count + 1001).padStart(5, '0')}`;
+      return new Response(JSON.stringify({ success: true, nextNumber, nextPassNo: nextNumber, gatePassNumber: nextNumber }), { headers: corsHeaders });
+    }
+
+    // GET /api/gate-passes/:id/lock-state
+    if (pathname.includes('/gate-passes/') && pathname.endsWith('/lock-state')) {
+      const parts = pathname.split('/');
+      const passId = parts[parts.length - 2];
+      const pass = await getFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`);
+      return new Response(JSON.stringify({ success: true, isLocked: false, status: pass?.status || 'PENDING' }), { headers: corsHeaders });
+    }
+
+    // PUT /api/gate-passes/:id/approve
+    if (pathname.includes('/gate-passes/') && pathname.endsWith('/approve') && method === 'PUT') {
+      const parts = pathname.split('/');
+      const passId = parts[parts.length - 2];
+      const pass = await getFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`) || {};
+      pass.status = 'APPROVED';
+      pass.approvalStatus = 'Approved';
+      pass.gatePassStatus = 'APPROVED';
+      pass.approvedBy = body.approvedBy || 'Store Manager';
+      pass.approvedByDesignation = body.approvedByDesignation || '';
+      pass.approvedAt = new Date().toISOString();
+      await setFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`, pass);
+
+      const passNumber = pass.gatePassNumber || pass.passNumber || pass.passNo || passId;
+      const party = pass.companyName || pass.partyName || pass.vendorName || 'Vendor';
+
+      await recordAuditLog(tenantKey, {
+        action: 'APPROVE',
+        module: 'GATE_PASS',
+        description: `Gate Pass ${passNumber} approved by ${pass.approvedBy}`,
+        target: passNumber,
+        user: pass.approvedBy
+      });
+
+      await recordNotification(tenantKey, {
+        title: 'Gate Pass Approved',
+        message: `Gate Pass ${passNumber} for ${party} has been approved and is now active for Material Inward.`,
+        type: 'GATE_PASS_APPROVED',
+        category: 'GATE_PASS',
+        priority: 'HIGH',
+        actionUrl: '/material-inward'
+      });
+
+      return new Response(JSON.stringify({ success: true, message: 'Gate pass approved successfully.', data: pass }), { headers: corsHeaders });
+    }
+
+    // PUT /api/gate-passes/:id/cancel
+    if (pathname.includes('/gate-passes/') && pathname.endsWith('/cancel') && method === 'PUT') {
+      const parts = pathname.split('/');
+      const passId = parts[parts.length - 2];
+      const pass = await getFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`) || {};
+      pass.status = 'CANCELLED';
+      pass.gatePassStatus = 'CANCELLED';
+      pass.cancelledBy = body.cancelledBy || 'User';
+      pass.cancelledAt = new Date().toISOString();
+      pass.cancelReason = body.cancelReason || '';
+      await setFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`, pass);
+
+      const passNumber = pass.gatePassNumber || pass.passNumber || pass.passNo || passId;
+      await recordAuditLog(tenantKey, {
+        action: 'CANCEL',
+        module: 'GATE_PASS',
+        description: `Gate Pass ${passNumber} cancelled by ${pass.cancelledBy}: ${pass.cancelReason || 'Cancelled by staff'}`,
+        target: passNumber,
+        user: pass.cancelledBy
+      });
+
+      await recordNotification(tenantKey, {
+        title: 'Gate Pass Cancelled',
+        message: `Gate Pass ${passNumber} has been cancelled.`,
+        type: 'GATE_PASS_CANCELLED',
+        category: 'GATE_PASS',
+        priority: 'MEDIUM',
+        actionUrl: '/gate-pass/manage'
+      });
+
+      return new Response(JSON.stringify({ success: true, message: 'Gate pass cancelled.', data: pass }), { headers: corsHeaders });
+    }
+
+    // DELETE /api/gate-passes/:id
+    if (pathname.includes('/gate-passes/') && method === 'DELETE') {
+      const passId = pathname.split('/').pop();
+      await deleteFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`);
+      return new Response(JSON.stringify({ success: true, message: 'Gate pass deleted successfully.' }), { headers: corsHeaders });
+    }
+
+    // GET /api/gate-passes/:id
+    if (pathname.includes('/gate-passes/') && method === 'GET' && !pathname.endsWith('/gate-passes') && !pathname.endsWith('/next-number')) {
+      const passId = pathname.split('/').pop();
+      const pass = await getFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`);
+      if (!pass) {
+        return new Response(JSON.stringify({ success: false, message: 'Gate pass not found.' }), { status: 404, headers: corsHeaders });
+      }
+      const passNum = pass.gatePassNumber || pass.passNumber || pass.passNo || passId;
+      return new Response(JSON.stringify({ success: true, data: { _id: passId, id: passId, gatePassNumber: passNum, passNumber: passNum, passNo: passNum, ...pass } }), { headers: corsHeaders });
+    }
+
+    // PUT /api/gate-passes/:id
+    if (pathname.includes('/gate-passes/') && method === 'PUT') {
+      const passId = pathname.split('/').pop();
+      const existing = await getFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`) || {};
+      const updated = {
+        ...existing,
+        ...body,
+        companyName: body.companyName || body.vendorName || existing.companyName || existing.vendorName || '',
+        vendorName: body.vendorName || body.companyName || existing.vendorName || existing.companyName || '',
+        partyName: body.companyName || body.vendorName || existing.partyName || '',
+        updatedAt: new Date().toISOString()
+      };
+      await setFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`, updated);
+      return new Response(JSON.stringify({ success: true, message: 'Gate pass updated successfully.', data: updated }), { headers: corsHeaders });
+    }
+
+    // POST /api/gate-passes
+    if (pathname.includes('/gate-passes') && method === 'POST') {
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      const count = Object.keys(passesObj).length;
+      const passId = 'gp_' + Date.now();
+      const passNumber = body.gatePassNumber || body.passNumber || body.passNo || `GP-${String(count + 1001).padStart(5, '0')}`;
+      const compName = body.companyName || body.vendorName || body.vendor || body.partyName || '';
+
+      const newPass = {
+        _id: passId,
+        id: passId,
+        gatePassNumber: passNumber,
+        passNumber,
+        passNo: passNumber,
+        type: body.type || body.passType || 'Returnable',
+        passType: body.passType || body.type || 'Returnable',
+        department: body.department || 'Operations',
+        companyName: compName,
+        vendorName: compName,
+        partyName: compName,
+        vendorId: body.vendorId || '',
+        vendorCode: body.vendorCode || '',
+        vendorAddress: body.vendorAddress || '',
+        vendorCity: body.vendorCity || '',
+        vendorPincode: body.vendorPincode || '',
+        vendorGstin: body.vendorGstin || '',
+        vendorPanCard: body.vendorPanCard || '',
+        items: body.items || [],
+        vehicleNumber: body.vehicleNumber || body.vehicleNo || '',
+        vehicleNo: body.vehicleNo || body.vehicleNumber || '',
+        driverName: body.driverName || '',
+        requestedBy: body.requestedBy || body.createdBy || body.employeeName || 'Staff Member',
+        createdBy: body.createdBy || body.requestedBy || 'Staff Member',
+        createdByDesignation: body.createdByDesignation || '',
+        remarks: body.remarks || body.purpose || '',
+        purpose: body.purpose || body.remarks || '',
+        status: body.status || 'PENDING',
+        approvalStatus: 'Pending',
+        companyCode: tenantKey,
+        createdAt: new Date().toISOString()
+      };
+
+      await setFirebaseData(`companies/${tenantKey}/gate_passes/${passId}`, newPass);
+
+      await recordAuditLog(tenantKey, {
+        action: 'CREATE',
+        module: 'GATE_PASS',
+        description: `Gate Pass ${passNumber} created for ${compName || 'Party'} (${newPass.type})`,
+        target: passNumber,
+        user: newPass.requestedBy
+      });
+
+      await recordNotification(tenantKey, {
+        title: 'New Gate Pass Created',
+        message: `Gate Pass ${passNumber} (${newPass.type}) created by ${newPass.requestedBy} awaiting approval.`,
+        type: 'GATE_PASS_CREATED',
+        category: 'GATE_PASS',
+        priority: 'MEDIUM',
+        actionUrl: '/gate-pass/manage'
+      });
+
+      return new Response(JSON.stringify({ success: true, message: 'Gate pass created successfully.', data: newPass, gatePass: newPass }), { headers: corsHeaders });
+    }
+
+    // GET /api/gate-passes
+    if (pathname.includes('/gate-passes')) {
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      const passesList = Object.entries(passesObj).map(([id, p]) => {
+        const gpNum = p.gatePassNumber || p.passNumber || p.passNo || id;
+        return {
+          _id: id,
+          id,
+          ...p,
+          gatePassNumber: gpNum,
+          passNumber: gpNum,
+          passNo: gpNum
+        };
+      });
+
+      const search = (url.searchParams.get('search') || '').toLowerCase().trim();
+      const rawType = (url.searchParams.get('type') || url.searchParams.get('passType') || 'ALL').toUpperCase();
+      const rawStatus = (url.searchParams.get('status') || 'ALL').toUpperCase();
+
+      let filtered = passesList;
+      if (rawType !== 'ALL') {
+        filtered = filtered.filter(p => {
+          const t1 = String(p.type || '').toUpperCase();
+          const t2 = String(p.passType || '').toUpperCase();
+          return t1 === rawType || t2 === rawType;
+        });
+      }
+      if (rawStatus !== 'ALL') {
+        filtered = filtered.filter(p => {
+          const s1 = String(p.status || '').toUpperCase();
+          const s2 = String(p.approvalStatus || '').toUpperCase();
+          const s3 = String(p.gatePassStatus || '').toUpperCase();
+          return s1 === rawStatus || s2 === rawStatus || s3 === rawStatus;
+        });
+      }
+      if (search) {
+        filtered = filtered.filter(p =>
+          (p.passNumber && p.passNumber.toLowerCase().includes(search)) ||
+          (p.vendorName && p.vendorName.toLowerCase().includes(search)) ||
+          (p.companyName && p.companyName.toLowerCase().includes(search)) ||
+          (p.department && p.department.toLowerCase().includes(search)) ||
+          (p.requestedBy && p.requestedBy.toLowerCase().includes(search))
+        );
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: filtered,
+        passes: filtered,
+        gatePasses: filtered,
+        pagination: { totalItems: filtered.length, totalPages: 1, currentPage: 1, limit: filtered.length || 10 }
+      }), { headers: corsHeaders });
+    }
+
+    // ---------------------------------------------------------
+    // 15. MATERIAL INWARD ENDPOINTS (/api/material-inward)
+    // ---------------------------------------------------------
+
+    // GET /api/material-inward/manage/gate-pass/:id/history
+    if (pathname.includes('/material-inward/manage/gate-pass/') && pathname.endsWith('/history')) {
+      const parts = pathname.split('/');
+      const gpIdOrNum = decodeURIComponent(parts[parts.length - 2]).toLowerCase().trim();
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+
+      let targetPass = null;
+      let targetPassId = null;
+      for (const [id, p] of Object.entries(passesObj)) {
+        const num = String(p.gatePassNumber || p.passNumber || p.passNo || id).toLowerCase().trim();
+        if (num === gpIdOrNum || id.toLowerCase().trim() === gpIdOrNum) {
+          targetPass = p;
+          targetPassId = id;
+          break;
+        }
+      }
+
+      const passNumber = targetPass ? (targetPass.gatePassNumber || targetPass.passNumber || targetPass.passNo || targetPassId) : gpIdOrNum;
+      const matchingReceipts = Object.entries(inwardsObj)
+        .map(([id, m]) => ({ _id: id, id, ...m }))
+        .filter(m => {
+          const mGp = String(m.gatePassNumber || m.gatePassNo || '').toLowerCase().trim();
+          const mGpId = String(m.gatePassId || '').toLowerCase().trim();
+          return mGp === String(passNumber).toLowerCase().trim() || (targetPassId && mGpId === String(targetPassId).toLowerCase().trim());
+        })
+        .sort((a, b) => new Date(a.inwardDate || a.createdAt || 0) - new Date(b.inwardDate || b.createdAt || 0));
+
+      const timeline = [];
+
+      if (targetPass) {
+        timeline.push({
+          id: 'gp-created',
+          type: 'GATE_PASS_CREATED',
+          title: `Gate Pass Created (${passNumber})`,
+          description: `Issued to ${targetPass.partyName || targetPass.companyName || 'Vendor'} by ${targetPass.createdBy || 'Staff'}`,
+          user: targetPass.createdBy || 'Staff',
+          timestamp: targetPass.createdAt || targetPass.date,
+          badgeColor: 'blue'
+        });
+
+        if (targetPass.approvedAt || targetPass.approvalStatus === 'Approved') {
+          timeline.push({
+            id: 'gp-approved',
+            type: 'GATE_PASS_APPROVED',
+            title: `Gate Pass Approved`,
+            description: `Approved by ${targetPass.approvedBy || 'Store Manager'}${targetPass.approvedByDesignation ? ` (${targetPass.approvedByDesignation})` : ''}`,
+            user: targetPass.approvedBy || 'Store Manager',
+            timestamp: targetPass.approvedAt || targetPass.createdAt,
+            badgeColor: 'emerald'
+          });
+        }
+      }
+
+      matchingReceipts.forEach((r, idx) => {
+        const itemsCount = Array.isArray(r.items) ? r.items.length : 0;
+        const totalQty = Array.isArray(r.items) ? r.items.reduce((s, it) => s + Number(it.receivedQuantity ?? it.receiveQty ?? 0), 0) : 0;
+        const mirNumber = r.inwardNumber || r.inwardNo || `MIR-${idx + 1}`;
+
+        timeline.push({
+          id: `inw-created-${r._id}`,
+          type: 'INWARD_CREATED',
+          title: `Material Inward Logged (${mirNumber})`,
+          description: `Received ${totalQty} units across ${itemsCount} items. Gate Entry: ${r.gateEntryNumber || 'N/A'}, Challan: ${r.challanInvoiceNumber || 'N/A'}. Total: ₹${(r.grandTotal || 0).toLocaleString('en-IN')}`,
+          user: r.createdBy || r.receivedBy || 'Store Executive',
+          timestamp: r.createdAt || r.inwardDate,
+          badgeColor: 'indigo',
+          receipt: r
+        });
+
+        if (r.approvedAt || String(r.status || '').toUpperCase() === 'APPROVED') {
+          timeline.push({
+            id: `inw-approved-${r._id}`,
+            type: 'INWARD_APPROVED',
+            title: `Material Inward Approved & Audit Locked (${mirNumber})`,
+            description: `Verified and locked by ${r.approvedBy || 'Store Manager'}`,
+            user: r.approvedBy || 'Store Manager',
+            timestamp: r.approvedAt || r.createdAt,
+            badgeColor: 'emerald',
+            receipt: r
+          });
+        }
+
+        if (String(r.status || '').toUpperCase() === 'CANCELLED') {
+          timeline.push({
+            id: `inw-cancelled-${r._id}`,
+            type: 'INWARD_CANCELLED',
+            title: `Material Inward Cancelled (${mirNumber})`,
+            description: `Cancelled by ${r.cancelledBy || 'Manager'}. Reason: ${r.cancelReason || 'Not specified'}`,
+            user: r.cancelledBy || 'Manager',
+            timestamp: r.cancelledAt || r.updatedAt,
+            badgeColor: 'rose',
+            receipt: r
+          });
+        }
+      });
+
+      timeline.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+
+      return new Response(JSON.stringify({
+        success: true,
+        data: {
+          gatePass: targetPass ? { ...targetPass, _id: targetPassId, gatePassNumber: passNumber } : null,
+          receiptsCount: matchingReceipts.length,
+          timeline
+        }
+      }), { headers: corsHeaders });
+    }
+
+    // GET /api/material-inward/manage/receipts (Flat View)
+    if (pathname.includes('/material-inward/manage/receipts')) {
+      const passesObj = await getFirebaseData(`companies/${tenantKey}/gate_passes`) || {};
+      const inwardsObj = await getFirebaseData(`companies/${tenantKey}/material_inward`) || {};
+
+      const passesMap = {};
+      Object.entries(passesObj).forEach(([id, p]) => {
+        const num = String(p.gatePassNumber || p.passNumber || p.passNo || id).toLowerCase().trim();
+        passesMap[num] = { _id: id, id, ...p };
+        passesMap[id.toLowerCase().trim()] = { _id: id, id, ...p };
+      });
+
+      const search = (url.searchParams.get('search') || '').toLowerCase().trim();
+      const receiptStatus = (url.searchParams.get('receiptStatus') || 'ALL').toUpperCase();
+      const vendorFilter = (url.searchParams.get('vendor') || 'ALL').toLowerCase().trim();
+      const startDate = url.searchParams.get('startDate') || '';
+      const endDate = url.searchParams.get('endDate') || '';
+      const sortBy = url.searchParams.get('sortBy') || 'date_desc';
+      const page = parseInt(url.searchParams.get('page') || '1', 10);
+      const limitParam = url.searchParams.get('limit') || '10';
+      const limit = limitParam === 'all' ? 10000 : parseInt(limitParam, 10);
+
+      let receiptsList = Object.entries(inwardsObj).map(([id, r]) => {
+        const gpKey = String(r.gatePassNumber || r.gatePassNo || r.gatePassId || '').toLowerCase().trim();
+        const parentGp = passesMap[gpKey] || null;
+        const totalQty = Array.isArray(r.items) ? r.items.reduce((s, it) => s + Number(it.receivedQuantity ?? it.receiveQty ?? 0), 0) : 0;
+        const itemsCount = Array.isArray(r.items) ? r.items.length : 0;
+
+        return {
+          _id: id,
+          id,
+          ...r,
+          totalQuantity: totalQty,
+          itemsCount,
+          parentGatePass: parentGp ? {
+            _id: parentGp._id,
+            gatePassNumber: parentGp.gatePassNumber || parentGp.passNumber || parentGp.passNo,
+            date: parentGp.date || parentGp.createdAt,
+            partyName: parentGp.partyName || parentGp.companyName || parentGp.vendorName,
+            department: parentGp.department || '',
+            vehicleNumber: parentGp.vehicleNumber || '',
+            expectedReturnDate: parentGp.expectedReturnDate || parentGp.dueDate || '',
+            gatePassStatus: parentGp.gatePassStatus || 'OPEN',
+            returnStatus: parentGp.returnStatus || 'PENDING'
