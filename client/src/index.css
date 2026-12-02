@@ -23,11 +23,19 @@
 :root {
   --bg-canvas: #F6F8FA;
   --bg-surface: #FFFFFF;
+  --bg-surface-muted: #F8FAFC;
   --border-default: #EBEFF2;
   --text-primary: #111827;
   --button-primary-hover: #1F2937;
   --text-secondary: #6B7280;
   --text-tertiary: #9CA3AF;
+  --nav-pill-bg: #111827;
+  --nav-pill-text: #FFFFFF;
+  --nav-active-tint: #F3F4F6;
+  --nav-text-muted: var(--text-secondary);
+  --border-subtle: var(--border-default);
+  --text-muted: var(--text-secondary);
+  --bg-muted: var(--bg-surface-muted);
   --accent-purple: #7C3AED;
   --accent-purple-muted: #ECEAFE;
   --accent-cyan: #0EA5E9;
@@ -39,6 +47,20 @@
   --radius-card: 0.625rem;
   --radius-button: 0.5rem;
   --radius-pill: 9999px;
+}
+
+.dark {
+  --bg-canvas: #0B1120;
+  --bg-surface: #111827;
+  --bg-surface-muted: #1E293B;
+  --border-default: #1F2937;
+  --text-primary: #F8FAFC;
+  --button-primary-hover: #334155;
+  --text-secondary: #94A3B8;
+  --text-tertiary: #64748B;
+  --nav-pill-bg: #F8FAFC;
+  --nav-pill-text: #0F172A;
+  --nav-active-tint: #1E293B;
 }
 
 @layer base {
@@ -79,68 +101,29 @@
   40%, 80% { transform: translateX(6px); }
 }
 
-/* Clean Panel Card Utilities */
-.panel-card {
-  background-color: #FFFFFF;
-  border: 1px solid #EBEFF2;
-  border-radius: 0.625rem;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.02), 0 1px 2px -1px rgba(0, 0, 0, 0.02);
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-.panel-card-hover {
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
 }
 
-.panel-card-hover:hover {
-  border-color: #D1D5DB;
-  box-shadow: 0 4px 12px -2px rgba(17, 24, 39, 0.06);
-}
-
-/* Primary Near-Black Buttons */
-.btn-primary {
-  background-color: #111827;
-  color: #FFFFFF;
-  font-weight: 600;
-  border-radius: 0.5rem;
-  transition: background-color 0.15s ease-in-out;
-}
-
-.btn-primary:hover {
-  background-color: #1F2937;
-}
-
-/* Table Selected Row Rule: Purple Accent reserved ONLY for selected table row */
-.table-row-selected {
-  background-color: #ECEAFE !important;
-}
-
-/* Table standard header and row styling */
-.table-header {
-  color: #6B7280;
-  font-weight: 500;
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  background-color: #FFFFFF;
-  border-bottom: 1px solid #EBEFF2;
-}
-
-.table-row {
-  transition: background-color 0.15s ease;
-}
-
-.table-row:hover {
-  background-color: #F6F8FA;
-}
-
-/* Reduced Motion Accessibility */
-@media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+@keyframes pageSlideForward {
+  0% {
+    opacity: 0;
+    transform: translate3d(20px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
-
+@keyframes pageSlideBackward {
+  0% {
+    opacity: 0;
+    transform: translate3d(-20px, 0, 0);
+  }
