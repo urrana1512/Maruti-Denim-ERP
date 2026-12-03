@@ -355,3 +355,181 @@ export function getSuperAdminNavigation(currentCompany = 'ALL') {
       end: true,
       mobileSlot: 'primary',
       mobileOrder: 1
+    },
+    {
+      id: 'sa_companies',
+      label: 'Company Overview',
+      mobileLabel: 'Companies',
+      pageTitle: 'Company Directory & Overview',
+      subtitle: 'Tenant catalog & status',
+      icon: Building2,
+      basePath: '/superadmin/companies',
+      path: withQuery('/superadmin/companies'),
+      matchPaths: ['/superadmin/companies'],
+      mobileSlot: 'primary',
+      mobileOrder: 2
+    },
+    {
+      id: 'sa_passes',
+      label: 'All Gate Passes',
+      mobileLabel: 'Passes',
+      pageTitle: 'Group Gate Pass Monitoring',
+      subtitle: 'Cross-company passes',
+      icon: FileText,
+      basePath: '/superadmin/gate-passes',
+      path: withQuery('/superadmin/gate-passes'),
+      mobileSlot: 'primary',
+      mobileOrder: 3
+    },
+    {
+      id: 'sa_inwards',
+      label: 'Inward & Returnables',
+      mobileLabel: 'Inwards',
+      pageTitle: 'Group Inward & Returnables',
+      subtitle: 'Returnables monitoring',
+      icon: PackageCheck,
+      basePath: '/superadmin/inward-returnables',
+      path: withQuery('/superadmin/inward-returnables'),
+      mobileSlot: 'more',
+      mobileOrder: 5
+    },
+    {
+      id: 'sa_users',
+      label: 'User Monitoring',
+      mobileLabel: 'Users',
+      pageTitle: 'Cross-Company User Monitoring',
+      subtitle: 'Staff & PII oversight',
+      icon: Users,
+      basePath: '/superadmin/users',
+      path: withQuery('/superadmin/users'),
+      mobileSlot: 'primary',
+      mobileOrder: 4
+    },
+    {
+      id: 'sa_admins',
+      label: 'Company Admins',
+      mobileLabel: 'Admins',
+      pageTitle: 'Company Administrators',
+      subtitle: 'Admin assignments',
+      icon: ShieldCheck,
+      basePath: '/superadmin/company-admins',
+      path: withQuery('/superadmin/company-admins'),
+      mobileSlot: 'more',
+      mobileOrder: 6
+    },
+    {
+      id: 'sa_notifications',
+      label: 'Notifications',
+      mobileLabel: 'Alerts',
+      pageTitle: 'Platform Notifications Inbox',
+      subtitle: 'Platform alerts inbox',
+      icon: Bell,
+      basePath: '/superadmin/notifications',
+      path: withQuery('/superadmin/notifications'),
+      badgeKey: 'notifications',
+      mobileSlot: 'more',
+      mobileOrder: 7
+    },
+    {
+      id: 'sa_reports',
+      label: 'Reports & Analytics',
+      mobileLabel: 'Reports',
+      pageTitle: 'Group MIS & Analytics',
+      subtitle: 'Consolidated reports',
+      icon: BarChart3,
+      basePath: '/superadmin/reports',
+      path: withQuery('/superadmin/reports'),
+      mobileSlot: 'more',
+      mobileOrder: 8
+    },
+    {
+      id: 'sa_audit',
+      label: 'Platform Audit Logs',
+      mobileLabel: 'Audit Logs',
+      pageTitle: 'Platform Audit Logs',
+      subtitle: 'System-wide audit logs',
+      icon: History,
+      basePath: '/superadmin/audit-logs',
+      path: withQuery('/superadmin/audit-logs'),
+      mobileSlot: 'more',
+      mobileOrder: 9
+    },
+    {
+      id: 'sa_alerts',
+      label: 'System Alerts',
+      mobileLabel: 'Sys Alerts',
+      pageTitle: 'System Security Alerts',
+      subtitle: 'Risk & security flags',
+      icon: AlertTriangle,
+      basePath: '/superadmin/alerts',
+      path: withQuery('/superadmin/alerts'),
+      mobileSlot: 'more',
+      mobileOrder: 10
+    },
+    {
+      id: 'sa_settings',
+      label: 'Platform Settings',
+      mobileLabel: 'Settings',
+      pageTitle: 'Platform Settings & Security',
+      subtitle: 'Security & sessions',
+      icon: Settings,
+      basePath: '/superadmin/settings',
+      path: withQuery('/superadmin/settings'),
+      mobileSlot: 'more',
+      mobileOrder: 11
+    }
+  ];
+
+  const mobilePrimary = items.filter((i) => i.mobileSlot === 'primary').sort((a, b) => a.mobileOrder - b.mobileOrder);
+  const mobileMore = items.filter((i) => i.mobileSlot === 'more').sort((a, b) => a.mobileOrder - b.mobileOrder);
+  const routeOrder = mobilePrimary.map((i) => i.basePath);
+
+  return {
+    all: items,
+    sidebarItems: items,
+    mobilePrimary,
+    mobileMore,
+    routeOrder
+  };
+}
+
+/**
+ * Resolve pageTitle & subtitle from navigationConfig items (+ standard account routes).
+ */
+export function resolvePageMeta(pathname = '', items = [], defaultTitle = 'Dashboard Overview') {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+
+  if (clean.endsWith('/profile')) {
+    return { pageTitle: 'My Profile', subtitle: 'Account, security & preferences' };
+  }
+  if (clean.includes('/gate-pass/manage')) {
+    return { pageTitle: 'Manage Gate Passes', subtitle: 'Search, approve & print passes' };
+  }
+  if (clean.includes('/gate-pass/add')) {
+    return { pageTitle: 'Create Gate Pass', subtitle: 'Issue returnable / non-returnable pass' };
+  }
+  if (clean.includes('/material-inward/manage')) {
+    return { pageTitle: 'Manage Material Inward', subtitle: 'GP-wise receipt register' };
+  }
+
+  let best = null;
+  let bestLen = -1;
+  for (const item of items) {
+    const base = (item.basePath || item.path || '').split('?')[0].replace(/\/+$/, '') || '/';
+    if (clean === base || clean.startsWith(base + '/')) {
+      if (base.length > bestLen) {
+        best = item;
+        bestLen = base.length;
+      }
+    }
+  }
+
+  if (best) {
+    return {
+      pageTitle: best.pageTitle || best.label,
+      subtitle: best.subtitle || ''
+    };
+  }
+
+  return { pageTitle: defaultTitle, subtitle: '' };
+}
