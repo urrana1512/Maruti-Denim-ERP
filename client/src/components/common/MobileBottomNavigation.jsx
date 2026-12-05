@@ -133,3 +133,138 @@ const MobileBottomNavigation = ({
             const isActive = activePrimary?.id === item.id;
             const isCenter = item.mobileSlot === 'center';
             const Icon = item.mobileIcon || item.icon;
+            const label = item.mobileLabel || item.label;
+            const showItemNotifBadge = item.badgeKey === 'notifications' && unreadCount > 0;
+
+            if (isCenter) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  ref={(el) => {
+                    itemRefs.current[item.id] = el;
+                  }}
+                  onClick={() => handleNavigate(item)}
+                  aria-label={item.label}
+                  aria-current={isActive ? 'page' : undefined}
+                  className="relative z-10 flex flex-col items-center justify-center px-1.5 -mt-4 group active:scale-95 transition-transform duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111827] rounded-2xl"
+                >
+                  <span
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-[0_8px_20px_-4px_rgba(15,23,42,0.35)] border-2 border-[var(--bg-surface,#ffffff)] transition-all duration-200 ${
+                      isActive
+                        ? 'bg-[#1D4ED8] text-white scale-105 ring-2 ring-[#2563EB]/30'
+                        : 'bg-[var(--nav-pill-bg,#111827)] text-[var(--nav-pill-text,#ffffff)] group-hover:bg-[#1F2937]'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" strokeWidth={2.3} />
+                  </span>
+                  <span
+                    className={`mt-1 text-[10px] font-semibold tracking-tight leading-none transition-colors ${
+                      isActive
+                        ? 'text-[var(--text-primary,#111827)]'
+                        : 'text-[var(--nav-text-muted,#6B7280)]'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </button>
+              );
+            }
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                ref={(el) => {
+                  itemRefs.current[item.id] = el;
+                }}
+                onClick={() => handleNavigate(item)}
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 rounded-[18px] transition-colors duration-200 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111827] ${
+                  isActive
+                    ? 'text-[var(--nav-pill-text,#ffffff)]'
+                    : 'text-[var(--nav-text-muted,#6B7280)] hover:text-[var(--text-primary,#111827)]'
+                }`}
+              >
+                <span
+                  className={`relative inline-flex items-center justify-center transition-transform duration-200 ${
+                    isActive ? 'scale-110' : 'scale-100'
+                  }`}
+                >
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.25 : 1.9} />
+                  {showItemNotifBadge && (
+                    <NotificationBadge
+                      count={unreadCount}
+                      className="absolute -top-1.5 -right-2 ring-2 ring-[var(--bg-surface,#ffffff)]"
+                    />
+                  )}
+                </span>
+                <span
+                  className={`mt-1 text-[10px] leading-none truncate max-w-full transition-all duration-200 ${
+                    isActive ? 'font-bold opacity-100' : 'font-medium opacity-90'
+                  }`}
+                >
+                  {label}
+                </span>
+              </button>
+            );
+          })}
+
+          {moreItems.length > 0 && (
+            <button
+              type="button"
+              ref={(el) => {
+                itemRefs.current.__more__ = el;
+              }}
+              onClick={handleToggleMore}
+              aria-label="More navigation modules"
+              aria-expanded={moreOpen}
+              aria-current={activeInMore ? 'page' : undefined}
+              className={`relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center py-2 px-1 rounded-[18px] transition-colors duration-200 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111827] ${
+                activeInMore || moreOpen
+                  ? 'text-[var(--nav-pill-text,#ffffff)]'
+                  : 'text-[var(--nav-text-muted,#6B7280)] hover:text-[var(--text-primary,#111827)]'
+              }`}
+            >
+              <span
+                className={`relative inline-flex items-center justify-center transition-transform duration-200 ${
+                  activeInMore || moreOpen ? 'scale-110' : 'scale-100'
+                }`}
+              >
+                <MoreHorizontal
+                  className="w-[18px] h-[18px]"
+                  strokeWidth={activeInMore || moreOpen ? 2.25 : 1.9}
+                />
+                {hasMoreNotifBadge && (
+                  <NotificationBadge
+                    count={unreadCount}
+                    className="absolute -top-1.5 -right-2 ring-2 ring-[var(--bg-surface,#ffffff)]"
+                  />
+                )}
+              </span>
+              <span
+                className={`mt-1 text-[10px] leading-none truncate max-w-full transition-all duration-200 ${
+                  activeInMore || moreOpen ? 'font-bold opacity-100' : 'font-medium opacity-90'
+                }`}
+              >
+                More
+              </span>
+            </button>
+          )}
+        </div>
+      </nav>
+
+      <MobileMoreMenu
+        isOpen={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        items={moreItems}
+        title={moreTitle}
+        subtitle={moreSubtitle}
+        unreadCount={unreadCount}
+      />
+    </>
+  );
+};
+
+export default MobileBottomNavigation;
