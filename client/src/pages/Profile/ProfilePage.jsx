@@ -642,3 +642,324 @@ const ProfilePage = ({ isSuperAdmin = false }) => {
                 <option value="Asia/Kolkata">Asia/Kolkata (IST +5:30)</option>
                 <option value="UTC">UTC (Coordinated Universal Time)</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block font-bold text-[#111827] mb-1">Date Display Format</label>
+              <select
+                value={personalForm.dateFormat}
+                onChange={(e) => handlePersonalChange('dateFormat', e.target.value)}
+                className="w-full px-3 py-2 border border-[#EBEFF2] rounded-lg bg-[#F6F8FA] text-[#111827] text-xs font-semibold focus:outline-none focus:border-[#111827]"
+              >
+                <option value="DD/MM/YYYY">DD/MM/YYYY (Standard)</option>
+                <option value="YYYY-MM-DD">YYYY-MM-DD (ISO Format)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-[#EBEFF2] flex items-center justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => loadProfile()}
+              className="px-4 py-2 border border-[#EBEFF2] bg-white hover:bg-[#F6F8FA] text-[#111827] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+            >
+              Reset Changes
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 bg-[#111827] hover:bg-[#1F2937] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer shadow-xs"
+            >
+              {saving ? 'Saving...' : 'Save Profile Changes'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* TAB 3: ACCOUNT & SECURITY */}
+      {activeTab === 'security' && (
+        <div className="space-y-6">
+          {/* Email Address & Step-Up Verification */}
+          <div className="glass-card bg-white border border-[#EBEFF2] rounded-xl p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EBEFF2] pb-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#111827]">Account Email & Step-Up Verification</h3>
+                <p className="text-xs text-[#6B7280]">Email address used for authentication and security alerts</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEmailModal(true)}
+                className="px-3.5 py-1.5 bg-[#111827] hover:bg-[#1F2937] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer shadow-xs"
+              >
+                Change Email Address
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 p-3.5 bg-[#F6F8FA] border border-[#EBEFF2] rounded-xl">
+              <Mail className="text-[#7C3AED]" size={20} />
+              <div>
+                <div className="text-xs font-bold text-[#111827]">{currentUser?.email}</div>
+                <div className="text-[10px] text-[#6B7280]">Primary verified login credential</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Password Change Form */}
+          <form onSubmit={handleChangePasswordSubmit} className="glass-card bg-white border border-[#EBEFF2] rounded-xl p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="border-b border-[#EBEFF2] pb-3">
+              <h3 className="font-display text-base font-bold text-[#111827]">Change Security Password</h3>
+              <p className="text-xs text-[#6B7280]">Update your account password. Changing password invalidates other active sessions.</p>
+            </div>
+
+            <div className="space-y-4 max-w-md text-xs">
+              <div>
+                <label className="block font-bold text-[#111827] mb-1">Current Password *</label>
+                <div className="relative">
+                  <input
+                    type={showCurrentPass ? 'text' : 'password'}
+                    required
+                    value={passwordForm.currentPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
+                    className="w-full px-3 py-2 pr-10 border border-[#EBEFF2] rounded-lg bg-[#F6F8FA] text-[#111827] text-xs font-semibold focus:outline-none focus:border-[#111827]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPass(!showCurrentPass)}
+                    className="absolute right-3 top-2.5 text-[#6B7280]"
+                  >
+                    {showCurrentPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#111827] mb-1">New Password *</label>
+                <div className="relative">
+                  <input
+                    type={showNewPass ? 'text' : 'password'}
+                    required
+                    value={passwordForm.newPassword}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+                    className="w-full px-3 py-2 pr-10 border border-[#EBEFF2] rounded-lg bg-[#F6F8FA] text-[#111827] text-xs font-semibold focus:outline-none focus:border-[#111827]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPass(!showNewPass)}
+                    className="absolute right-3 top-2.5 text-[#6B7280]"
+                  >
+                    {showNewPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                {passwordForm.newPassword && (
+                  <div className="mt-2">
+                    <PasswordStrengthMeter password={passwordForm.newPassword} />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#111827] mb-1">Confirm New Password *</label>
+                <input
+                  type="password"
+                  required
+                  value={passwordForm.confirmPassword}
+                  onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
+                  className="w-full px-3 py-2 border border-[#EBEFF2] rounded-lg bg-[#F6F8FA] text-[#111827] text-xs font-semibold focus:outline-none focus:border-[#111827]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={changingPass}
+                className="px-5 py-2.5 bg-[#111827] hover:bg-[#1F2937] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer shadow-xs"
+              >
+                {changingPass ? 'Updating Password...' : 'Update Password & Invalidate Other Sessions'}
+              </button>
+            </div>
+          </form>
+
+          {/* Active Sessions */}
+          <div className="glass-card bg-white border border-[#EBEFF2] rounded-xl p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EBEFF2] pb-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#111827]">Active Login Sessions</h3>
+                <p className="text-xs text-[#6B7280]">Currently active web browser sessions</p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="p-3.5 bg-[#F6F8FA] border border-[#EBEFF2] rounded-xl flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <Monitor className="text-[#111827]" size={20} />
+                  <div>
+                    <div className="text-xs font-bold text-[#111827]">
+                      Desktop Web Browser <span className="text-[10px] text-[#10B981] font-bold ml-1">(This Device)</span>
+                    </div>
+                    <div className="text-[10px] text-[#6B7280]">Active • Last activity just now</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: PREFERENCES */}
+      {activeTab === 'preferences' && (
+        <div className="glass-card bg-white border border-[#EBEFF2] rounded-xl p-5 sm:p-6 shadow-2xs space-y-6">
+          <div className="border-b border-[#EBEFF2] pb-3">
+            <h3 className="font-display text-base font-bold text-[#111827]">Notification & System Preferences</h3>
+            <p className="text-xs text-[#6B7280]">Manage system email alerts and table display settings</p>
+          </div>
+
+          <div className="space-y-4">
+            <h4 className="text-xs font-bold text-[#111827] uppercase tracking-wider">Email Notifications</h4>
+            
+            <div className="flex items-center justify-between p-3 bg-[#F6F8FA] rounded-xl border border-[#EBEFF2]">
+              <div>
+                <div className="text-xs font-bold text-[#111827]">Gate Pass Activity Emails</div>
+                <div className="text-[10px] text-[#6B7280]">Receive email alerts for gate pass creation and status changes</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={preferences.notificationPreferences?.emailGatePass}
+                onChange={() => handleToggleNotification('emailGatePass')}
+                className="w-4 h-4 text-[#111827] accent-[#111827] cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between p-3 bg-[#F6F8FA] rounded-xl border border-[#EBEFF2]">
+              <div>
+                <div className="text-xs font-bold text-[#111827]">Approval Action Alerts</div>
+                <div className="text-[10px] text-[#6B7280]">Receive email notifications when passes or users require approval</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={preferences.notificationPreferences?.emailApprovals}
+                onChange={() => handleToggleNotification('emailApprovals')}
+                className="w-4 h-4 text-[#111827] accent-[#111827] cursor-pointer"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: EMPLOYMENT DETAILS */}
+      {activeTab === 'employment' && (
+        <div className="glass-card bg-white border border-[#EBEFF2] rounded-xl p-5 sm:p-6 shadow-2xs space-y-6">
+          <div className="border-b border-[#EBEFF2] pb-3">
+            <h3 className="font-display text-base font-bold text-[#111827]">Employment & Role Information</h3>
+            <p className="text-xs text-[#6B7280]">Protected organization details managed by Company Admin</p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div className="p-3 bg-[#F6F8FA] border border-[#EBEFF2] rounded-xl">
+              <span className="text-[#6B7280] font-semibold block">Employee ID / Code</span>
+              <span className="text-sm font-bold text-[#111827] mt-0.5 block">{currentUser?.employeeCode || `EMP-${currentUser?.id?.toString().slice(-4).toUpperCase()}`}</span>
+            </div>
+            <div className="p-3 bg-[#F6F8FA] border border-[#EBEFF2] rounded-xl">
+              <span className="text-[#6B7280] font-semibold block">Assigned Company</span>
+              <span className="text-sm font-bold text-[#111827] mt-0.5 block">{currentUser?.company?.name || 'Maruti Denim Group'}</span>
+            </div>
+            <div className="p-3 bg-[#F6F8FA] border border-[#EBEFF2] rounded-xl">
+              <span className="text-[#6B7280] font-semibold block">Department</span>
+              <span className="text-sm font-bold text-[#111827] mt-0.5 block">{currentUser?.department}</span>
+            </div>
+            <div className="p-3 bg-[#F6F8FA] border border-[#EBEFF2] rounded-xl">
+              <span className="text-[#6B7280] font-semibold block">Designation</span>
+              <span className="text-sm font-bold text-[#111827] mt-0.5 block">{currentUser?.designation}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STEP-UP EMAIL CHANGE MODAL */}
+      {showEmailModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-lg border border-[#EBEFF2] space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EBEFF2] pb-3">
+              <h3 className="font-bold text-sm text-[#111827]">
+                {emailStep === 1 ? 'Step-Up Verification: Email Change' : 'Verify Email Change OTP'}
+              </h3>
+              <button onClick={() => setShowEmailModal(false)} className="text-[#6B7280] hover:text-[#111827]">
+                <X size={18} />
+              </button>
+            </div>
+
+            {emailStep === 1 ? (
+              <form onSubmit={handleRequestEmailChange} className="space-y-4 text-xs">
+                <div>
+                  <label className="block font-bold text-[#111827] mb-1">Re-authenticate: Current Password *</label>
+                  <input
+                    type="password"
+                    required
+                    value={emailForm.currentPassword}
+                    onChange={(e) => setEmailForm({ ...emailForm, currentPassword: e.target.value })}
+                    className="w-full px-3 py-2 border border-[#EBEFF2] rounded-lg bg-[#F6F8FA] text-[#111827] text-xs font-semibold focus:outline-none focus:border-[#111827]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#111827] mb-1">New Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    value={emailForm.newEmail}
+                    onChange={(e) => setEmailForm({ ...emailForm, newEmail: e.target.value })}
+                    className="w-full px-3 py-2 border border-[#EBEFF2] rounded-lg bg-[#F6F8FA] text-[#111827] text-xs font-semibold focus:outline-none focus:border-[#111827]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowEmailModal(false)}
+                    className="px-3 py-2 border border-[#EBEFF2] bg-white text-[#111827] font-semibold rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={emailVerifying}
+                    className="px-4 py-2 bg-[#111827] text-white font-bold rounded-lg hover:bg-[#1F2937]"
+                  >
+                    {emailVerifying ? 'Sending Code...' : 'Send Verification OTP'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyEmailOTP} className="space-y-4 text-xs text-center">
+                <p className="text-xs text-[#6B7280]">
+                  Enter 6-digit verification OTP sent to <strong>{emailForm.newEmail}</strong>
+                </p>
+
+                <div className="flex justify-center py-2">
+                  <OtpInput length={6} value={emailOtp} onChange={setEmailOtp} />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEmailStep(1)}
+                    className="px-3 py-2 border border-[#EBEFF2] bg-white text-[#111827] font-semibold rounded-lg"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={emailVerifying}
+                    className="px-4 py-2 bg-[#111827] text-white font-bold rounded-lg hover:bg-[#1F2937]"
+                  >
+                    {emailVerifying ? 'Verifying...' : 'Verify & Update Email'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default ProfilePage;
