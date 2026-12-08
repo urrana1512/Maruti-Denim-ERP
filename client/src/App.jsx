@@ -108,3 +108,112 @@ function App() {
           {/* Standard User Operational Routes */}
           <Route
             path="/"
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Navigate to="/dashboard" replace />} />
+            <Route path="dashboard" element={<DashboardPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="my-activity" element={<EmployeeActivityPage />} />
+            <Route
+              path="gate-pass/add"
+              element={
+                <ProtectedRoute requiredPermission="gate_pass_create">
+                  <AddGatePass />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="gate-pass/manage"
+              element={
+                <ProtectedRoute requiredPermission="gate_pass_read">
+                  <ManageGatePass />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="manage-gatepass" element={<Navigate to="/gate-pass/manage" replace />} />
+            <Route
+              path="material-inward"
+              element={
+                <ProtectedRoute requiredPermission="material_inward_read">
+                  <MaterialInward />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="material-inward/manage"
+              element={
+                <ProtectedRoute requiredPermission="material_inward_read">
+                  <ManageMaterialInward />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="reports"
+              element={
+                <ProtectedRoute requiredPermission="reports_view">
+                  <Reports />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Master Data Routes */}
+            <Route
+              path="master-data/items"
+              element={
+                <ProtectedRoute requiredPermission="master_data_read">
+                  <ItemMasterPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="master-data/vendors"
+              element={
+                <ProtectedRoute requiredPermission="master_data_read">
+                  <VendorMasterPage />
+                </ProtectedRoute>
+              }
+            />
+          </Route>
+
+          {/* Admin Panel Protected Routes */}
+          <Route
+            path="/admin"
+            element={
+              <AdminRoute>
+                <AdminLayout />
+              </AdminRoute>
+            }
+          >
+            <Route index element={<Navigate to="/admin/dashboard" replace />} />
+            <Route path="dashboard" element={<AdminDashboardPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="roles" element={<AdminRolesPage />} />
+            <Route path="gate-passes" element={<AdminGatePassesPage />} />
+            <Route path="returnable-materials" element={<AdminReturnablePage />} />
+            <Route path="master-data" element={<AdminMasterDataPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="reports" element={<AdminReportsPage />} />
+            <Route path="audit-logs" element={<AdminAuditLogsPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+          </Route>
+
+          {/* Print-Only standalone document routes (no layout chrome) */}
+          <Route path="/documents/gate-pass/:id/print" element={<GatePassPrintView />} />
+          <Route path="/documents/material-inward/:id/print" element={<MaterialInwardPrintView />} />
+          <Route path="/documents/reports/print" element={<CorporateReportPrintView />} />
+          <Route path="/documents/master-data/print" element={<MasterDataPrintView />} />
+
+          {/* Catch-all Fallback */}
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;
