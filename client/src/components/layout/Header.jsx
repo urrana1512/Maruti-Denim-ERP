@@ -195,3 +195,201 @@ const Header = ({ setIsOpen, isCollapsed, setIsCollapsed, onUnreadCountChange })
         >
           <History size={18} />
         </Link>
+
+        {/* Notification Bell Icon & Dropdown */}
+        <div className="relative" ref={notifDropdownRef}>
+          <button
+            type="button"
+            onClick={handleToggleNotifMenu}
+            aria-label={`Notifications (${unreadCount} unread)`}
+            title="Notifications"
+            className="relative p-2 text-[#6B7280] hover:text-[#111827] hover:bg-[#F6F8FA] rounded-full sm:rounded-lg transition-colors cursor-pointer"
+          >
+            <Bell size={18} />
+            {unreadCount > 0 && (
+              <NotificationBadge
+                count={unreadCount}
+                className="absolute top-1 right-1 ring-2 ring-white"
+              />
+            )}
+          </button>
+
+          {/* Compact Notification Dropdown Panel */}
+          {notifMenuOpen && (
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl border border-[#EBEFF2] shadow-2xl z-50 overflow-hidden animate-scale-in">
+              <div className="px-4 py-3 border-b border-[#EBEFF2] bg-[#F8FAFC] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-[#111827]">Notifications</span>
+                  {unreadCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EF4444]/10 text-[#EF4444]">
+                      {unreadCount} new
+                    </span>
+                  )}
+                </div>
+                {unreadCount > 0 && (
+                  <button
+                    onClick={handleMarkAllRead}
+                    className="text-[11px] font-semibold text-[#059669] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <CheckCheck size={13} /> Mark all read
+                  </button>
+                )}
+              </div>
+
+              {/* Notification List Body */}
+              <div className="max-h-80 overflow-y-auto divide-y divide-[#EBEFF2]">
+                {loadingNotifs ? (
+                  <div className="p-6 text-center text-xs text-[#6B7280] flex items-center justify-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#111827]" /> Loading notifications…
+                  </div>
+                ) : recentNotifications.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[#6B7280]">
+                    You're all caught up. No new notifications.
+                  </div>
+                ) : (
+                  recentNotifications.map((notif) => (
+                    <div
+                      key={notif._id}
+                      onClick={() => handleNotificationClick(notif)}
+                      className={`p-3.5 hover:bg-[#F9FAFB] transition-colors cursor-pointer flex gap-3 ${
+                        !notif.isRead ? 'bg-[#F0FDF4]/50' : ''
+                      }`}
+                    >
+                      <div className="mt-0.5 shrink-0">
+                        {!notif.isRead ? (
+                          <span className="w-2 h-2 rounded-full bg-[#059669] block mt-1.5" />
+                        ) : (
+                          <Bell size={14} className="text-[#9CA3AF]" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1 mb-0.5">
+                          <span className={`text-xs font-bold ${!notif.isRead ? 'text-[#111827]' : 'text-[#4B5563]'}`}>
+                            {notif.title}
+                          </span>
+                          <span className="text-[10px] text-[#9CA3AF] shrink-0 font-mono">
+                            {notif.createdAt ? new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#6B7280] line-clamp-2 leading-relaxed">
+                          {notif.message}
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Footer View All Link */}
+              <div className="p-2.5 border-t border-[#EBEFF2] bg-[#F8FAFC] text-center">
+                <Link
+                  to={notificationsPath}
+                  onClick={() => setNotifMenuOpen(false)}
+                  className="text-xs font-bold text-[#111827] hover:underline"
+                >
+                  View all notifications →
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {isAdmin && !isSuperAdmin && (
+          <Link
+            to="/admin/dashboard"
+            className="hidden sm:inline-flex items-center gap-1.5 bg-[#111827] hover:bg-[#1F2937] text-white text-xs font-semibold px-3 py-2 rounded-lg transition-colors shadow-xs"
+          >
+            <Shield size={14} /> Admin Panel
+          </Link>
+        )}
+
+        <div className="h-6 w-px bg-[#EBEFF2]" />
+
+        {/* Profile Dropdown Container — Top-Right Round Profile Button */}
+        <div className="relative" ref={profileDropdownRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setProfileMenuOpen(!profileMenuOpen);
+              setNotifMenuOpen(false);
+            }}
+            aria-label={`Profile menu — ${user?.name || 'User'}, ${user?.roleName || user?.role || 'Employee'}`}
+            title={`${user?.name || 'User'} (${user?.roleName || user?.role || 'Employee'})`}
+            className="relative flex items-center justify-center p-0.5 rounded-full ring-2 ring-[#111827]/15 hover:ring-[#111827]/35 active:scale-95 transition-all cursor-pointer focus:outline-none"
+          >
+            {user?.avatarUrl ? (
+              <img
+                src={user.avatarUrl}
+                alt={user?.name || 'User'}
+                className="w-9 h-9 rounded-full object-cover shrink-0 border border-[#EBEFF2]"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#111827] to-[#374151] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                {user?.name ? user.name.charAt(0).toUpperCase() : <User size={15} />}
+              </div>
+            )}
+            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] ring-2 ring-white" />
+          </button>
+
+          {/* Popup Profile Menu */}
+          {profileMenuOpen && (
+            <div className="absolute right-0 mt-2 w-52 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl border border-[#EBEFF2] shadow-xl py-1.5 z-50 animate-scale-in">
+              <div className="px-4 py-2.5 border-b border-[#EBEFF2] bg-[#F6F8FA]">
+                <div className="text-xs font-bold text-[#111827] truncate">{user?.name || 'User'}</div>
+                <div className="text-[11px] font-medium text-[#6B7280] truncate">{user?.email || user?.phone || ''}</div>
+                <div className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-[#111827]/10 text-[#111827]">
+                  {user?.roleName || user?.department || 'Employee'}
+                </div>
+              </div>
+
+              <div className="py-1">
+                <Link
+                  to="/profile"
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#111827] hover:bg-[#F6F8FA] transition-colors"
+                >
+                  <UserCheck size={16} className="text-[#6B7280]" />
+                  <span>My Profile</span>
+                </Link>
+
+                <Link
+                  to={auditConfig.path}
+                  onClick={() => setProfileMenuOpen(false)}
+                  className="sm:hidden flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#111827] hover:bg-[#F6F8FA] transition-colors"
+                >
+                  <History size={16} className="text-[#6B7280]" />
+                  <span>{auditConfig.label}</span>
+                </Link>
+
+                {isAdmin && !isSuperAdmin && (
+                  <Link
+                    to="/admin/dashboard"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="sm:hidden flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#7C3AED] hover:bg-[#ECEAFE]/40 transition-colors"
+                  >
+                    <Shield size={16} className="text-[#7C3AED]" />
+                    <span>Admin Panel</span>
+                  </Link>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileMenuOpen(false);
+                    handleLogout();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#EF4444] hover:bg-[#FEE2E2]/50 transition-colors cursor-pointer text-left border-t border-[#EBEFF2]"
+                >
+                  <LogOut size={16} className="text-[#EF4444]" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+};
+
+export default Header;
