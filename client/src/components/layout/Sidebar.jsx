@@ -112,3 +112,117 @@ const Sidebar = ({ isOpen, setIsOpen, isCollapsed, setIsCollapsed }) => {
             {visibleMasterItems.length > 0 && (
               <div>
                 {!isCollapsed && (
+                  <div className="px-3 mb-2 text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider flex items-center gap-1.5">
+                    <Database size={12} className="text-[#6B7280]" /> Master Data
+                  </div>
+                )}
+                <nav className="space-y-1">
+                  {visibleMasterItems.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <NavLink
+                        key={item.path}
+                        to={item.path}
+                        title={isCollapsed ? item.label : undefined}
+                        onClick={() => setIsOpen(false)}
+                        className={({ isActive }) =>
+                          `flex items-center ${isCollapsed ? 'justify-center px-2' : 'px-3'} py-2.5 text-xs font-medium rounded-lg transition-all ${
+                            isActive
+                              ? 'bg-[#F3F4F6] text-[#111827] font-bold shadow-2xs'
+                              : 'text-[#6B7280] hover:bg-[#F6F8FA] hover:text-[#111827]'
+                          }`
+                        }
+                      >
+                        <Icon className={`${isCollapsed ? 'm-0' : 'mr-3'} h-4 w-4 flex-shrink-0`} />
+                        {!isCollapsed && <span>{item.label}</span>}
+                      </NavLink>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
+
+            {isAdmin && (
+              <div>
+                {!isCollapsed && (
+                  <div className="px-3 mb-2 text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider flex items-center gap-1.5">
+                    <Shield size={12} className="text-[#111827]" /> Administration
+                  </div>
+                )}
+                <nav className="space-y-1">
+                  <NavLink
+                    to="/admin/dashboard"
+                    title={isCollapsed ? "Admin Panel" : undefined}
+                    onClick={() => setIsOpen(false)}
+                    className={`flex items-center ${isCollapsed ? 'justify-center px-2' : 'px-3'} py-2.5 text-xs font-bold rounded-lg bg-[#111827] text-white hover:bg-[#1F2937] transition-all shadow-xs`}
+                  >
+                    <Shield className={`${isCollapsed ? 'm-0' : 'mr-3'} h-4 w-4 text-white`} />
+                    {!isCollapsed && <span>Admin Panel</span>}
+                  </NavLink>
+                </nav>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Anchored Unified User Profile & Logout Section */}
+        <div className="p-3 border-t border-[#EBEFF2] bg-[#FAFCFE]">
+          <div className="bg-white border border-[#EBEFF2] rounded-xl overflow-hidden shadow-2xs flex flex-col">
+            {/* Profile Link Row */}
+            <NavLink
+              to="/profile"
+              title={isCollapsed ? "My Profile" : undefined}
+              onClick={() => setIsOpen(false)}
+              className={({ isActive }) =>
+                `flex items-center ${isCollapsed ? 'justify-center p-2.5' : 'gap-2.5 p-2.5'} transition-colors ${
+                  isActive ? 'bg-[#F3F4F6]' : 'hover:bg-[#F9FAFB]'
+                }`
+              }
+            >
+              {user?.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user?.name || 'User'}
+                  className="w-9 h-9 rounded-full object-cover shrink-0 border border-[#EBEFF2]"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-full bg-[#111827] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
+                  {user?.name ? user.name.charAt(0).toUpperCase() : <User size={14} />}
+                </div>
+              )}
+
+              {!isCollapsed && (
+                <>
+                  <div className="truncate text-left min-w-0 flex-1">
+                    <div className="text-xs font-bold text-[#111827] truncate leading-tight">
+                      {user?.name || 'User'}
+                    </div>
+                    <div className="text-[10px] font-medium text-[#6B7280] truncate mt-0.5">
+                      {user?.designation || user?.roleName || user?.department || 'Employee'}
+                    </div>
+                  </div>
+                  <ChevronRight size={16} className="text-[#9CA3AF] shrink-0" />
+                </>
+              )}
+            </NavLink>
+
+            {/* Integrated Sign Out Button */}
+            <button
+              type="button"
+              onClick={handleLogout}
+              title={isCollapsed ? "Sign Out" : undefined}
+              className={`w-full flex items-center ${
+                isCollapsed ? 'justify-center py-2' : 'justify-center gap-2 py-2 px-3'
+              } text-xs font-semibold text-[#EF4444] hover:bg-[#FEE2E2]/60 border-t border-[#EBEFF2] transition-colors cursor-pointer`}
+            >
+              <LogOut size={14} />
+              {!isCollapsed && <span>Sign Out</span>}
+            </button>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+};
+
+export default Sidebar;
