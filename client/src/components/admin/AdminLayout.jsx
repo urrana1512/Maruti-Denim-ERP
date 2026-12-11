@@ -334,3 +334,172 @@ const AdminLayout = () => {
                       </button>
                     )}
                   </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-[#EBEFF2]">
+                    {loadingNotifs ? (
+                      <div className="p-6 text-center text-xs text-[#6B7280] flex items-center justify-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#111827]" /> Loading notifications…
+                      </div>
+                    ) : recentNotifications.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-[#6B7280]">
+                        You're all caught up. No new notifications.
+                      </div>
+                    ) : (
+                      recentNotifications.map((notif) => (
+                        <div
+                          key={notif._id}
+                          onClick={() => handleNotificationClick(notif)}
+                          className={`p-3.5 hover:bg-[#F9FAFB] transition-colors cursor-pointer flex gap-3 ${
+                            !notif.isRead ? 'bg-[#F0FDF4]/50' : ''
+                          }`}
+                        >
+                          <div className="mt-0.5 shrink-0">
+                            {!notif.isRead ? (
+                              <span className="w-2 h-2 rounded-full bg-[#059669] block mt-1.5" />
+                            ) : (
+                              <Bell size={14} className="text-[#9CA3AF]" />
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-1 mb-0.5">
+                              <span className={`text-xs font-bold ${!notif.isRead ? 'text-[#111827]' : 'text-[#4B5563]'}`}>
+                                {notif.title}
+                              </span>
+                              <span className="text-[10px] text-[#9CA3AF] shrink-0 font-mono">
+                                {notif.createdAt ? new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[#6B7280] line-clamp-2 leading-relaxed">
+                              {notif.message}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="p-2.5 border-t border-[#EBEFF2] bg-[#F8FAFC] text-center">
+                    <Link
+                      to="/admin/notifications"
+                      onClick={() => setNotifMenuOpen(false)}
+                      className="text-xs font-bold text-[#111827] hover:underline"
+                    >
+                      View all notifications →
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="h-6 w-px bg-[#EBEFF2]" />
+
+            {/* Profile Dropdown Container — Top-Right Round Profile Button */}
+            <div className="relative" ref={dropdownRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileMenuOpen(!profileMenuOpen);
+                  setNotifMenuOpen(false);
+                }}
+                aria-label={`Profile menu — ${user?.name || 'Admin'}, Company Admin`}
+                title={`${user?.name || 'Admin'} (Company Admin)`}
+                className="relative flex items-center justify-center p-0.5 rounded-full ring-2 ring-[#111827]/15 hover:ring-[#111827]/35 active:scale-95 transition-all cursor-pointer focus:outline-none"
+              >
+                {user?.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user?.name || 'Admin'}
+                    className="w-9 h-9 rounded-full object-cover shrink-0 border border-[#EBEFF2]"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#111827] to-[#374151] text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
+                    {user?.name ? user.name.charAt(0).toUpperCase() : <User size={15} />}
+                  </div>
+                )}
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10B981] ring-2 ring-white" />
+              </button>
+
+              {/* Popup Dropdown Menu */}
+              {profileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-56 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl border border-[#EBEFF2] shadow-xl py-1.5 z-50 animate-scale-in">
+                  <div className="px-4 py-2.5 border-b border-[#EBEFF2] bg-[#F6F8FA]">
+                    <div className="text-xs font-bold text-[#111827] truncate">{user?.name || 'Admin'}</div>
+                    <div className="text-[11px] font-medium text-[#6B7280] truncate">{user?.email || user?.phone || ''}</div>
+                    <div className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-[#7C3AED]/10 text-[#7C3AED]">
+                      Company Admin
+                    </div>
+                  </div>
+
+                  <div className="py-1">
+                    <Link
+                      to="/admin/profile"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#111827] hover:bg-[#F6F8FA] transition-colors"
+                    >
+                      <UserCheck size={16} className="text-[#6B7280]" />
+                      <span>My Profile</span>
+                    </Link>
+
+                    <Link
+                      to="/dashboard"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="sm:hidden flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#0EA5E9] hover:bg-[#F0F9FF] transition-colors"
+                    >
+                      <ArrowRightLeft size={16} className="text-[#0EA5E9]" />
+                      <span>Operations View</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        handleLogout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#EF4444] hover:bg-[#FEE2E2]/50 transition-colors cursor-pointer text-left border-t border-[#EBEFF2]"
+                    >
+                      <LogOut size={16} className="text-[#EF4444]" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Redesigned Mobile Header */}
+        <MobileHeader
+          pageTitle={pageMeta.pageTitle}
+          pageSubtitle={pageMeta.subtitle}
+          user={user}
+          selectedCompany={selectedCompany}
+          isAdmin={true}
+          unreadCount={unreadCount}
+          notificationsPath="/admin/notifications"
+          onLogout={handleLogout}
+        />
+
+        {/* Dynamic Page Container */}
+        <main className="flex-1 pt-3 pb-28 sm:py-6 md:pb-6 min-w-0 max-w-full">
+          <div className="px-3 sm:px-6 lg:px-8 mx-auto max-w-7xl min-w-0 w-full">
+            <PullToRefreshWrapper>
+              <PageTransitionWrapper routeOrder={adminNav.routeOrder}>
+                <Outlet />
+              </PageTransitionWrapper>
+            </PullToRefreshWrapper>
+          </div>
+        </main>
+      </div>
+
+      <MobileBottomNavigation
+        primaryItems={adminNav.mobilePrimary}
+        moreItems={adminNav.mobileMore}
+        unreadCount={unreadCount}
+        moreTitle="Admin Controls"
+        moreSubtitle="Manage roles, master data & reports"
+      />
+    </div>
+  );
+};
+
+export default AdminLayout;
